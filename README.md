@@ -26,8 +26,9 @@ encrypted passwords are stored inside `Tilecast.exe` itself, in NTFS alternate d
 - Replacing it with a fresh download starts over. The built-in updater keeps them.
 - After a power loss or a forced shutdown the temporary folder stays until the next start.
 
-It writes no registry entries, jump lists or shortcuts. Windows keeps records of its own about any
-program that runs, such as Prefetch, and a firewall rule if you answer a firewall prompt.
+It writes no registry entries, jump lists or shortcuts. Windows itself keeps small records
+of every program that runs: its name in Explorer's registry caches, Prefetch, the graphics driver's
+shader cache, and a firewall rule if you answer a firewall prompt.
 
 ## What differs from the original
 

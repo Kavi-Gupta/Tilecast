@@ -101,9 +101,12 @@ if (Folder) { Fail 'the update left the temporary folder behind' }
 Remove-Item $package, $exe
 if (Get-ChildItem $home2 -Force) { Fail 'files were left next to the app' }
 Remove-Item $home2
-$left = (Snapshot) | Where-Object { -not $before.Contains($_) }
+# Explorer translates the names of Windows' own components into these caches at any time.
+$noise = '\\MrtCache\\|\\Local Settings\\MuiCache\\'
+$left = (Snapshot) | Where-Object { -not $before.Contains($_) -and $_ -notmatch $noise }
 Write-Host "-- new since the start, from Windows and everything else on this machine:"
 $left | ForEach-Object { Write-Host "  $_" }
-$own = $left | Where-Object { $_ -match 'tilecast|screensharing' }
+# Explorer also caches the display name of every program that shows a window.
+$own = $left | Where-Object { $_ -match 'tilecast|screensharing' -and $_ -notmatch '\\Windows\\Shell\\MuiCache -> ' }
 if ($own) { Fail "the app left:`n$($own -join "`n")" }
 Pass 'nothing of the app is left'
