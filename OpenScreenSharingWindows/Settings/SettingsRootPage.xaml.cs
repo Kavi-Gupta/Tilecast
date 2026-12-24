@@ -6,7 +6,7 @@ namespace Io.Nekohasekai.ScreenSharing.Settings;
 
 public sealed partial class SettingsRootPage : SettingsPage
 {
-    private static readonly Uri SourceCodeUri = new("https://github.com/nekohasekai/open-screen-sharing");
+    private static readonly Uri SourceCodeUri = new("https://github.com/Kavi-Gupta/native-windows-client-for-apple-high-performance-screen-sharing");
 
     public SettingsRootPage()
     {

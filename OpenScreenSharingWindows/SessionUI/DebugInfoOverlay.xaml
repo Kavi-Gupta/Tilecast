@@ -51,6 +51,15 @@
                            Text="{x:Bind local:DebugInfoOverlay.FrameRate(Controller.DebugInfo.CurrentFigures), Mode=OneWay}"
                            Foreground="{x:Bind local:DebugInfoOverlay.FrameRateBrush(Controller.IsVideo, Controller.DebugInfo.CurrentFigures), Mode=OneWay}" />
             </Grid>
+            <Grid Style="{StaticResource DebugRowStyle}" Visibility="{x:Bind local:DebugInfoOverlay.DecodingVisibility(Controller.IsVideo), Mode=OneWay}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource DebugTextStyle}" Text="Decode" />
+                <TextBlock Style="{StaticResource DebugValueStyle}"
+                           Text="{x:Bind local:DebugInfoOverlay.Decoding(Controller.DebugInfo.CurrentFigures), Mode=OneWay}" />
+            </Grid>
 
             <Grid Style="{StaticResource DebugRowStyle}" Margin="0,4,0,0">
                 <Grid.ColumnDefinitions>

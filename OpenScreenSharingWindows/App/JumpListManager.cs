@@ -7,7 +7,7 @@ namespace Io.Nekohasekai.ScreenSharing.App;
 
 public static unsafe class JumpListManager
 {
-    private const string AppUserModelId = "Io.Nekohasekai.ScreenSharing";
+    private const string AppUserModelId = "Tilecast.ScreenSharing";
 
     private const ushort VtLpwstr = 31;
     private static readonly TimeSpan UpdateDelay = TimeSpan.FromSeconds(1);

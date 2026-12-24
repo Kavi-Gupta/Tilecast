@@ -36,6 +36,8 @@ internal struct SsavVideoFrame
     public int AvColorPrimaries;
     public int AvColorTrc;
     public int AvColorspace;
+    public int SampleShift;
+    public int Decoder;
 }
 
 internal static unsafe partial class NativeAv
@@ -53,6 +55,10 @@ internal static unsafe partial class NativeAv
 
     public const int CodecHevc = 1;
     public const int CodecH264 = 2;
+
+    public const int DecoderSoftware = 0;
+    public const int DecoderD3D11Va = 1;
+    public const int DecoderNvdec = 2;
 
     public const int ColorRangeFull = 2;
 
@@ -129,7 +135,7 @@ internal static unsafe partial class NativeAv
         ErrCodecUnsupported => "codec unsupported",
         ErrDecodeFailed => "decode failed",
         ErrBufferTooSmall => "output buffer too small",
-        ErrHardwareUnavailable => "D3D11 hardware decoding unavailable",
+        ErrHardwareUnavailable => "hardware decoding unavailable",
         _ => $"status {status}",
     };
 }

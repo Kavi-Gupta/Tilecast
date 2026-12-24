@@ -10,12 +10,12 @@ SetFont "Segoe UI" 9
   !error "VERSION, BUILD_NUMBER, ARCH, SOURCE_DIR and OUTPUT must be defined"
 !endif
 
-!define APP_NAME "Open Screen Sharing"
-!define APP_ID "OpenScreenSharing"
-!define APP_EXE "OpenScreenSharing.exe"
-!define APP_USER_MODEL_ID "Io.Nekohasekai.ScreenSharing"
-!define APP_PUBLISHER "nekohasekai"
-!define APP_URL "https://github.com/nekohasekai/open-screen-sharing"
+!define APP_NAME "Tilecast"
+!define APP_ID "Tilecast"
+!define APP_EXE "Tilecast.exe"
+!define APP_USER_MODEL_ID "Tilecast.ScreenSharing"
+!define APP_PUBLISHER "Tilecast contributors"
+!define APP_URL "https://github.com/Kavi-Gupta/native-windows-client-for-apple-high-performance-screen-sharing"
 !define APP_KEY "Software\${APP_ID}"
 !define CAPABILITIES_KEY "${APP_KEY}\Capabilities"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"

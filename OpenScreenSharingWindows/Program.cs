@@ -10,7 +10,7 @@ namespace Io.Nekohasekai.ScreenSharing;
 
 public static class Program
 {
-    internal const string InstanceKey = "Io.Nekohasekai.ScreenSharing";
+    internal const string InstanceKey = "Tilecast.ScreenSharing";
     private const uint CoWaitDefault = 0;
 
     private static Exception? _loggedException;

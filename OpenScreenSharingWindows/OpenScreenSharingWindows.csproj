@@ -5,7 +5,7 @@
     <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>Io.Nekohasekai.ScreenSharing</RootNamespace>
-    <AssemblyName>OpenScreenSharing</AssemblyName>
+    <AssemblyName>Tilecast</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
@@ -20,13 +20,13 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
-    <Product>Open Screen Sharing</Product>
-    <AssemblyTitle>Open Screen Sharing</AssemblyTitle>
+    <Product>Tilecast</Product>
+    <AssemblyTitle>Tilecast</AssemblyTitle>
     <Description>Connect to Macs and PCs with VNC and RDP.</Description>
-    <Company>nekohasekai</Company>
-    <Authors>nekohasekai</Authors>
-    <Copyright>Copyright © nekohasekai</Copyright>
-    <Version>1.0.12</Version>
+    <Company>Tilecast contributors</Company>
+    <Authors>nekohasekai and Tilecast contributors</Authors>
+    <Copyright>Copyright © nekohasekai and Tilecast contributors</Copyright>
+    <Version>0.1.0</Version>
     <BuildNumber>0</BuildNumber>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <InformationalVersion>$(Version)+$(BuildNumber)</InformationalVersion>

@@ -205,6 +205,7 @@ internal sealed class SessionEventSink
                 frame.Release();
                 return;
             }
+            _controller.DebugInfo.VideoDecoded(frame);
             _pipeline.SetVideoFrame(frame, picture =>
                 PictureReady(picture, timing.Arrival, timing.Capture, timing.Composed));
         }

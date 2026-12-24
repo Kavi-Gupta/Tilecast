@@ -21,7 +21,7 @@ public static class AppDirectory
                 Directory.CreateDirectory(PortableData);
                 return PortableData;
             }
-            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenScreenSharing");
+            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Tilecast");
             Directory.CreateDirectory(directory);
             return directory;
         }

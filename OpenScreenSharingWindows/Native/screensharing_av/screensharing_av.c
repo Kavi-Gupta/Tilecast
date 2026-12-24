@@ -39,6 +39,9 @@ struct SSAVVideoDecoder {
     AVBufferRef *pkt_buf;
     int32_t pkt_buf_cap;
     AVBufferRef *hw_device_ctx;
+    AVFrame *download;
+    int nvdec_selected;
+    int allow_hardware;
     int require_hardware;
     int hardware_unavailable;
     int force_software;
@@ -115,13 +118,81 @@ static int attach_packet(AVPacket *pkt, AVBufferRef *pkt_buf, int32_t size) {
     return 1;
 }
 
+// Creating a CUDA context takes long enough to be visible, and a decoder is recreated on every
+// recovery, so all decoders share one device. A failure is remembered as well: without an NVIDIA
+// driver each attempt would search for nvcuda.dll again.
+static SRWLOCK nvidia_lock = SRWLOCK_INIT;
+static AVBufferRef *nvidia_device;
+static int nvidia_unavailable;
+
+static AVBufferRef *acquire_nvidia_device(void) {
+    AVBufferRef *device = NULL;
+    AcquireSRWLockExclusive(&nvidia_lock);
+    if (nvidia_device == NULL && !nvidia_unavailable &&
+        av_hwdevice_ctx_create(&nvidia_device, AV_HWDEVICE_TYPE_CUDA, NULL, NULL, 0) < 0) {
+        nvidia_device = NULL;
+        nvidia_unavailable = 1;
+    }
+    if (nvidia_device != NULL) {
+        device = av_buffer_ref(nvidia_device);
+    }
+    ReleaseSRWLockExclusive(&nvidia_lock);
+    return device;
+}
+
+// A driver reset leaves the CUDA context unusable; the next decoder then needs a new one.
+static void forget_nvidia_device(void) {
+    AcquireSRWLockExclusive(&nvidia_lock);
+    av_buffer_unref(&nvidia_device);
+    ReleaseSRWLockExclusive(&nvidia_lock);
+}
+
+static int attach_nvdec_frames(AVCodecContext *ctx) {
+    AVBufferRef *device = acquire_nvidia_device();
+    if (device == NULL) {
+        return 0;
+    }
+    AVBufferRef *frames = NULL;
+    int ret = avcodec_get_hw_frames_parameters(ctx, device, AV_PIX_FMT_CUDA, &frames);
+    av_buffer_unref(&device);
+    if (ret < 0) {
+        return 0;
+    }
+    if (av_hwframe_ctx_init(frames) < 0) {
+        av_buffer_unref(&frames);
+        return 0;
+    }
+    av_buffer_unref(&ctx->hw_frames_ctx);
+    ctx->hw_frames_ctx = frames;
+    return 1;
+}
+
+static int offers_format(const enum AVPixelFormat *pix_fmts, enum AVPixelFormat wanted) {
+    for (const enum AVPixelFormat *p = pix_fmts; *p != AV_PIX_FMT_NONE; p++) {
+        if (*p == wanted) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int is_full_chroma(enum AVPixelFormat format) {
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(format);
+    return desc != NULL && desc->nb_components == 3 && desc->log2_chroma_w == 0 && desc->log2_chroma_h == 0;
+}
+
+// FFmpeg never offers D3D11VA for 4:4:4, which NVDEC decodes from the Turing generation on. When a
+// hardware decoder refuses the stream, FFmpeg calls this again without its format.
 static enum AVPixelFormat select_pixel_format(AVCodecContext *ctx, const enum AVPixelFormat *pix_fmts) {
     SSAVVideoDecoder *dec = (SSAVVideoDecoder *)ctx->opaque;
-    if (dec->hw_device_ctx != NULL && !dec->force_software) {
-        for (const enum AVPixelFormat *p = pix_fmts; *p != AV_PIX_FMT_NONE; p++) {
-            if (*p == AV_PIX_FMT_D3D11) {
-                return AV_PIX_FMT_D3D11;
-            }
+    dec->nvdec_selected = 0;
+    if (dec->allow_hardware && !dec->force_software) {
+        if (dec->hw_device_ctx != NULL && offers_format(pix_fmts, AV_PIX_FMT_D3D11)) {
+            return AV_PIX_FMT_D3D11;
+        }
+        if (is_full_chroma(ctx->sw_pix_fmt) && offers_format(pix_fmts, AV_PIX_FMT_CUDA) && attach_nvdec_frames(ctx)) {
+            dec->nvdec_selected = 1;
+            return AV_PIX_FMT_CUDA;
         }
     }
     if (dec->require_hardware) {
@@ -170,8 +241,8 @@ static int32_t open_video_codec_context(SSAVVideoDecoder *dec) {
             avcodec_free_context(&ctx);
             return SSAV_ERR_OUT_OF_MEMORY;
         }
-        ctx->extra_hw_frames = 2;
     }
+    ctx->extra_hw_frames = 2;
 
     if (avcodec_open2(ctx, codec, NULL) < 0) {
         avcodec_free_context(&ctx);
@@ -219,11 +290,11 @@ static int32_t export_d3d11_frame(SSAVVideoDecoder *dec, SSAVVideoFrame *out_fra
     out_frame->texture_width = (int32_t)desc.Width;
     out_frame->texture_height = (int32_t)desc.Height;
     fill_frame_traits(frame, dec->codec_ctx, sw_desc, out_frame);
+    out_frame->decoder = SSAV_DECODER_D3D11VA;
     return SSAV_OK;
 }
 
-static int32_t export_software_frame(SSAVVideoDecoder *dec, SSAVVideoFrame *out_frame) {
-    AVFrame *frame = dec->frame;
+static int32_t export_planar_frame(SSAVVideoDecoder *dec, const AVFrame *frame, SSAVVideoFrame *out_frame) {
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get((enum AVPixelFormat)frame->format);
     if (desc == NULL ||
         desc->nb_components != 3 ||
@@ -244,6 +315,45 @@ static int32_t export_software_frame(SSAVVideoDecoder *dec, SSAVVideoFrame *out_
     out_frame->texture_width = frame->width;
     out_frame->texture_height = frame->height;
     fill_frame_traits(frame, dec->codec_ctx, desc, out_frame);
+    out_frame->decoder = SSAV_DECODER_SOFTWARE;
+    return SSAV_OK;
+}
+
+static int32_t export_nvdec_frame(SSAVVideoDecoder *dec, SSAVVideoFrame *out_frame) {
+    AVFrame *source = dec->frame;
+    AVFrame *target = dec->download;
+    const AVHWFramesContext *frames = (const AVHWFramesContext *)source->hw_frames_ctx->data;
+    const AVPixFmtDescriptor *coded = av_pix_fmt_desc_get(dec->codec_ctx->sw_pix_fmt);
+    if (coded == NULL) {
+        return SSAV_ERR_DECODE_FAILED;
+    }
+    if (target->buf[0] == NULL || target->format != frames->sw_format ||
+        target->width != source->width || target->height != source->height) {
+        av_frame_unref(target);
+        target->format = frames->sw_format;
+        target->width = source->width;
+        target->height = source->height;
+        if (av_frame_get_buffer(target, 0) < 0) {
+            av_frame_unref(target);
+            return SSAV_ERR_OUT_OF_MEMORY;
+        }
+    }
+    if (av_hwframe_transfer_data(target, source, 0) < 0) {
+        return SSAV_ERR_DECODE_FAILED;
+    }
+    target->color_range = source->color_range;
+    target->color_primaries = source->color_primaries;
+    target->color_trc = source->color_trc;
+    target->colorspace = source->colorspace;
+    int32_t status = export_planar_frame(dec, target, out_frame);
+    if (status != SSAV_OK) {
+        return status;
+    }
+    // NVDEC stores more than 8 bits in the high bits of each 16-bit sample.
+    int32_t container_depth = out_frame->bit_depth;
+    out_frame->bit_depth = coded->comp[0].depth;
+    out_frame->sample_shift = container_depth - out_frame->bit_depth;
+    out_frame->decoder = SSAV_DECODER_NVDEC;
     return SSAV_OK;
 }
 
@@ -263,10 +373,12 @@ SSAV_API int32_t ssav_video_decoder_create(
         return SSAV_ERR_OUT_OF_MEMORY;
     }
     dec->codec = codec;
+    dec->allow_hardware = d3d11_device != NULL;
     dec->require_hardware = require_hardware != 0;
     dec->frame = av_frame_alloc();
     dec->pkt = av_packet_alloc();
-    if (dec->frame == NULL || dec->pkt == NULL) {
+    dec->download = av_frame_alloc();
+    if (dec->frame == NULL || dec->pkt == NULL || dec->download == NULL) {
         ssav_video_decoder_destroy(dec);
         return SSAV_ERR_OUT_OF_MEMORY;
     }
@@ -300,7 +412,7 @@ SSAV_API int32_t ssav_video_decoder_create(
             }
         }
     }
-    if (dec->require_hardware && dec->hw_device_ctx == NULL) {
+    if (dec->require_hardware && !dec->allow_hardware) {
         ssav_video_decoder_destroy(dec);
         return SSAV_ERR_HARDWARE_UNAVAILABLE;
     }
@@ -355,10 +467,13 @@ static int32_t decode_packet(SSAVVideoDecoder *dec, const uint8_t *data, int32_t
     }
 
     status = send_and_receive_video(dec, size);
+    if (status == SSAV_ERR_DECODE_FAILED && dec->nvdec_selected && !dec->decoded_any_frame) {
+        forget_nvidia_device();
+    }
     if (status == SSAV_ERR_DECODE_FAILED &&
         !dec->decoded_any_frame &&
         !dec->require_hardware &&
-        dec->hw_device_ctx != NULL &&
+        dec->allow_hardware &&
         !dec->force_software) {
         dec->force_software = 1;
         status = open_video_codec_context(dec);
@@ -385,7 +500,14 @@ SSAV_API int32_t ssav_video_decoder_decode(
     if (decoder->frame->format == AV_PIX_FMT_D3D11) {
         return export_d3d11_frame(decoder, out_frame);
     }
-    return export_software_frame(decoder, out_frame);
+    if (decoder->frame->format == AV_PIX_FMT_CUDA) {
+        status = export_nvdec_frame(decoder, out_frame);
+        if (status == SSAV_ERR_DECODE_FAILED) {
+            forget_nvidia_device();
+        }
+        return status;
+    }
+    return export_planar_frame(decoder, decoder->frame, out_frame);
 }
 
 SSAV_API int32_t ssav_video_decoder_decode_nv12(
@@ -440,6 +562,7 @@ SSAV_API int32_t ssav_video_decoder_decode_nv12(
 
 SSAV_API void ssav_video_decoder_destroy(SSAVVideoDecoder *decoder) {
     av_frame_free(&decoder->frame);
+    av_frame_free(&decoder->download);
     av_packet_free(&decoder->pkt);
     av_buffer_unref(&decoder->pkt_buf);
     avcodec_free_context(&decoder->codec_ctx);

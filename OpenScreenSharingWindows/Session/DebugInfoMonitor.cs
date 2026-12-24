@@ -14,6 +14,7 @@ public sealed class DebugInfoMonitor : INotifyPropertyChanged
         double? ShownPerSecond,
         double? BitsPerSecond,
         string? Encoding,
+        string? Decoding,
         double? NetworkMilliseconds,
         double? RemoteMilliseconds,
         double? DeviceMilliseconds,
@@ -46,6 +47,7 @@ public sealed class DebugInfoMonitor : INotifyPropertyChanged
     private double? _deviceMilliseconds;
     private SessionStatistics? _previous;
     private Figures? _figures;
+    private string? _decoding;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -107,6 +109,7 @@ public sealed class DebugInfoMonitor : INotifyPropertyChanged
             _startedAt = MonotonicClock.Now;
             _windowStart = _startedAt;
             _figures = null;
+            _decoding = null;
             _timeline.Clear();
             _lastPicture = null;
             _lastPresentation = null;
@@ -135,6 +138,18 @@ public sealed class DebugInfoMonitor : INotifyPropertyChanged
                 _run++;
             }
             _waiting.Clear();
+        }
+    }
+
+    public void VideoDecoded(DecodedVideoFrame frame)
+    {
+        if (!_isRunning)
+        {
+            return;
+        }
+        lock (_gate)
+        {
+            _decoding = frame.Description;
         }
     }
 
@@ -313,6 +328,7 @@ public sealed class DebugInfoMonitor : INotifyPropertyChanged
                     ShownPerSecond: measured ? shown / elapsed : null,
                     BitsPerSecond: bitsPerSecond,
                     Encoding: statistics.Encoding,
+                    Decoding: _decoding,
                     NetworkMilliseconds: statistics.RoundTripMilliseconds is { } rtt ? rtt * 0.5 : null,
                     RemoteMilliseconds: _remoteMilliseconds,
                     DeviceMilliseconds: _deviceMilliseconds,

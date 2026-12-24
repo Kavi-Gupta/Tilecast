@@ -28,8 +28,10 @@ const (
 	ffmpegBuildRoot    = "build/ffmpeg-build"
 	ffmpegInstallRoot  = "build/ffmpeg-install"
 	nativeSourceDir    = "OpenScreenSharingWindows/Native"
-	patchFileName      = "ffmpeg-low-delay.patch"
+	patchFileName      = "ffmpeg.patch"
 	propsFileName      = "ScreensharingAv.props"
+	nvidiaHeadersDir   = "nv-codec-headers"
+	nvidiaHeadersTag   = "12.2.72.0"
 	nativeOutputRoot   = "build/screensharing_av-windows"
 	extraCompilerFlags = "-O3 -g0 -ffunction-sections -fdata-sections"
 )
@@ -267,7 +269,7 @@ func ffmpegConfigureArgs(target targetSpec, ffmpegSourceDir string, shimDir stri
 		"--ld=" + ccShim,
 		"--ar=" + filepath.Join(shimDir, "ar"),
 		"--ranlib=" + filepath.Join(shimDir, "ranlib"),
-		"--pkg-config=false",
+		"--pkg-config=" + filepath.Join(shimDir, "pkg-config"),
 		"--disable-autodetect",
 		"--enable-static",
 		"--disable-shared",
@@ -296,7 +298,8 @@ func ffmpegConfigureArgs(target targetSpec, ffmpegSourceDir string, shimDir stri
 	if target.name == "arm64" {
 		return append(args, "--enable-asm", "--enable-neon")
 	}
-	return args
+	// FFmpeg's configure rejects ffnvcodec for Windows on ARM.
+	return append(args, "--enable-ffnvcodec", "--enable-nvdec", "--enable-hwaccel=hevc_nvdec")
 }
 
 func buildFFmpegStatic(
@@ -318,7 +321,11 @@ func buildFFmpegStatic(
 		}
 	}
 
-	quotedZig := "'" + strings.ReplaceAll(zigPath, "'", "'\\''") + "'"
+	nvidiaHeaders, err := filepath.Abs(filepath.Join(nativeSourceDir, nvidiaHeadersDir))
+	if err != nil {
+		return err
+	}
+	quotedZig := shellQuote(zigPath)
 	compilerShim := func(mode string) string {
 		return "#!/bin/sh\n" +
 			"for arg do\n" +
@@ -331,10 +338,11 @@ func buildFFmpegStatic(
 			"exec " + quotedZig + " " + mode + " -target " + target.zigTarget + " -fno-sanitize=undefined \"$@\"\n"
 	}
 	for name, content := range map[string]string{
-		"cc":     compilerShim("cc"),
-		"cxx":    compilerShim("c++"),
-		"ar":     "#!/bin/sh\nexec " + quotedZig + " ar \"$@\"\n",
-		"ranlib": "#!/bin/sh\nexec " + quotedZig + " ranlib \"$@\"\n",
+		"cc":         compilerShim("cc"),
+		"cxx":        compilerShim("c++"),
+		"ar":         "#!/bin/sh\nexec " + quotedZig + " ar \"$@\"\n",
+		"pkg-config": pkgConfigShim(nvidiaHeaders),
+		"ranlib":     "#!/bin/sh\nexec " + quotedZig + " ranlib \"$@\"\n",
 	} {
 		err := os.WriteFile(filepath.Join(shimDir, name), []byte(content), 0o755)
 		if err != nil {
@@ -347,7 +355,7 @@ func buildFFmpegStatic(
 	configureCmd := exec.Command("/bin/sh", configureArgs...)
 	configureCmd.Dir = buildDir
 	configureCmd.Env = env
-	err := runCommand(configureCmd)
+	err = runCommand(configureCmd)
 	if err != nil {
 		return E.Cause(err, "configure FFmpeg")
 	}
@@ -370,6 +378,27 @@ func buildFFmpegStatic(
 		return E.Cause(err, "install FFmpeg")
 	}
 	return os.WriteFile(filepath.Join(installDir, ".stamp"), []byte(stamp), 0o644)
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+// FFmpeg finds the NVIDIA headers only through pkg-config. Answering just for them keeps the
+// build machine's own libraries out of the cross build.
+func pkgConfigShim(nvidiaHeaders string) string {
+	return "#!/bin/sh\n" +
+		"case \"$*\" in\n" +
+		"  --version) echo 1.0; exit 0 ;;\n" +
+		"  *ffnvcodec*) ;;\n" +
+		"  *) exit 1 ;;\n" +
+		"esac\n" +
+		"for arg do\n" +
+		"  case \"$arg\" in\n" +
+		"    --modversion) echo " + nvidiaHeadersTag + " ;;\n" +
+		"    --cflags) echo -I" + shellQuote(nvidiaHeaders) + " ;;\n" +
+		"  esac\n" +
+		"done\n"
 }
 
 func fileSHA256(path string) (string, error) {

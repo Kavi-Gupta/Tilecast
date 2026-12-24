@@ -23,3 +23,14 @@
          h->avctx->has_b_frames = FFMAX(h->avctx->has_b_frames, sps->num_reorder_frames);
      }
  
+--- a/libavutil/hwcontext_cuda.c
++++ b/libavutil/hwcontext_cuda.c
+@@ -283,7 +283,7 @@
+ exit:
+     CHECK_CU(cu->cuCtxPopCurrent(&dummy));
+ 
+-    return 0;
++    return ret;
+ }
+ 
+ static void cuda_device_uninit(AVHWDeviceContext *device_ctx)

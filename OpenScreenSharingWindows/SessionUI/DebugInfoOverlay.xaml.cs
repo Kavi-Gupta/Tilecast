@@ -116,6 +116,10 @@ public sealed partial class DebugInfoOverlay : UserControl
     public static string Codec(SessionInfo info, bool isVideo, Figures? figures) =>
         (isVideo ? info.VideoCodec : figures?.Encoding) ?? Missing;
 
+    public static string Decoding(Figures? figures) => figures?.Decoding ?? Missing;
+
+    public static Visibility DecodingVisibility(bool isVideo) => isVideo ? Visibility.Visible : Visibility.Collapsed;
+
     public static string ImageSize(Size size) =>
         size.Width > 0 && size.Height > 0
             ? string.Create(CultureInfo.InvariantCulture, $"{(int)size.Width}x{(int)size.Height}")

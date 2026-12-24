@@ -38,6 +38,9 @@ public sealed unsafe class VideoImage : RefCounted<VideoImage>
     public int Width { get; }
     public int Height { get; }
     public int BitDepth { get; }
+    public int SampleShift { get; }
+    public bool IsFullChroma { get; }
+    internal int Decoder { get; }
     public bool IsFullRange { get; }
     public VideoTransfer Transfer { get; }
     public VideoPrimaries Primaries { get; }
@@ -64,6 +67,9 @@ public sealed unsafe class VideoImage : RefCounted<VideoImage>
         Width = raw.Width;
         Height = raw.Height;
         BitDepth = raw.BitDepth;
+        SampleShift = raw.SampleShift;
+        IsFullChroma = raw.ChromaShiftX == 0 && raw.ChromaShiftY == 0;
+        Decoder = raw.Decoder;
         IsFullRange = raw.AvColorRange == NativeAv.ColorRangeFull;
         Transfer = raw.AvColorTrc switch
         {

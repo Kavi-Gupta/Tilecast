@@ -171,7 +171,7 @@ public sealed partial class CrashReport(GoCrashReport report)
     public DateTimeOffset CrashedAt { get; } = DateTimeOffset.FromUnixTimeMilliseconds(report.CrashedAt);
     public bool IsRead { get; private set; } = report.IsRead;
     public bool HasDump { get; } = report.HasDump;
-    public string FileName => $"OpenScreenSharing-{report.Name}.zip";
+    public string FileName => $"Tilecast-{report.Name}.zip";
     public IReadOnlyList<CrashReportFile> Files =>
         report.Files().Select((file, index) => new CrashReportFile(report, file, index)).ToArray();
 

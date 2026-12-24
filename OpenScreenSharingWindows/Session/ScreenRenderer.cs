@@ -830,7 +830,7 @@ public sealed class ScreenRenderer : IDisposable
             VideoConstants(
                 SampleMode.Planar,
                 image,
-                wide ? 65535.0f / ((1 << planarDepth) - 1) : 1.0f,
+                wide ? 65535.0f / (((1 << planarDepth) - 1) << image.SampleShift) : 1.0f,
                 planarDepth,
                 visibleHeight,
                 planes[0].Width,

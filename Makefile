@@ -140,24 +140,24 @@ $(addprefix archive_windows_,$(WINDOWS_ARCHES)): archive_windows_%: publish_wind
 $(addprefix publish_windows_,$(WINDOWS_ARCHES)): publish_windows_%:
 	set -e; \
 	version="$${WINDOWS_VERSION:-$$(dotnet msbuild $(WINDOWS_PROJECT) -getProperty:Version | tr -d '\r')}"; \
-	rm -rf build/OpenScreenSharing-windows-$*; \
-	dotnet publish $(WINDOWS_PROJECT) -c Release -r win-$* -o build/OpenScreenSharing-windows-$* -p:Version=$$version -p:BuildNumber=$(WINDOWS_BUILD_NUMBER)
+	rm -rf build/Tilecast-windows-$*; \
+	dotnet publish $(WINDOWS_PROJECT) -c Release -r win-$* -o build/Tilecast-windows-$* -p:Version=$$version -p:BuildNumber=$(WINDOWS_BUILD_NUMBER)
 
 $(addprefix build_windows_installer_,$(WINDOWS_ARCHES)): build_windows_installer_%:
 	set -e; \
 	version="$${WINDOWS_VERSION:-$$(dotnet msbuild $(WINDOWS_PROJECT) -getProperty:Version | tr -d '\r')}"; \
-	rm -f build/OpenScreenSharing-$*-setup.exe; \
+	rm -f build/Tilecast-$*-setup.exe; \
 	makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$$version -DBUILD_NUMBER=$(WINDOWS_BUILD_NUMBER) -DARCH=$* \
-		-DSOURCE_DIR=../../build/OpenScreenSharing-windows-$* \
-		-DOUTPUT=../../build/OpenScreenSharing-$*-setup.exe \
+		-DSOURCE_DIR=../../build/Tilecast-windows-$* \
+		-DOUTPUT=../../build/Tilecast-$*-setup.exe \
 		OpenScreenSharingWindows/Installer/OpenScreenSharing.nsi
 
 $(addprefix build_windows_portable_,$(WINDOWS_ARCHES)): build_windows_portable_%:
-	rm -rf build/portable-$* build/OpenScreenSharing-$*-portable.zip
+	rm -rf build/portable-$* build/Tilecast-$*-portable.zip
 	mkdir -p build/portable-$*
-	cp -R build/OpenScreenSharing-windows-$* build/portable-$*/OpenScreenSharing
-	mkdir build/portable-$*/OpenScreenSharing/data
-	"$${SYSTEMROOT:-$$SystemRoot}/System32/tar.exe" -a -cf build/OpenScreenSharing-$*-portable.zip -C build/portable-$* OpenScreenSharing
+	cp -R build/Tilecast-windows-$* build/portable-$*/Tilecast
+	mkdir build/portable-$*/Tilecast/data
+	"$${SYSTEMROOT:-$$SystemRoot}/System32/tar.exe" -a -cf build/Tilecast-$*-portable.zip -C build/portable-$* Tilecast
 	rm -rf build/portable-$*
 
 fmt:

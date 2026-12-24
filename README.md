@@ -1,86 +1,53 @@
-<p align="center">
-  <img src="OpenScreenSharing/Resources/AppIcon.icon/Assets/pager.svg" alt="" width="160">
-</p>
+# Tilecast
 
-<h1 align="center">Open Screen Sharing</h1>
+A native Windows client for the high-performance screen sharing built into macOS.
 
-<p align="center">A remote desktop client that doesn't suck.</p>
+- WinUI 3 app with a compiled engine. No Python, no browser.
+- HEVC 4:4:4 video, up to 60 fps, plus 10-bit HDR when the PC's display supports it.
+- Hardware 4:4:4 decoding on NVIDIA GPUs through NVDEC.
+- A virtual display that follows the window size, audio, microphone, clipboard and file transfer.
+- Saved Macs, with passwords encrypted for your Windows account by Windows data protection (DPAPI).
 
-<p align="center">
-  <a href="https://apps.apple.com/us/app/open-screen-sharing/id6818992574"><img src="assets/readme/app-store-badge.svg" alt="Download on the App Store" height="40"></a>
-  <a href="https://play.google.com/store/apps/details?id=io.nekohasekai.screensharing"><img src="assets/readme/google-play-badge.svg" alt="Get it on Google Play" height="40"></a>
-  <a href="https://github.com/nekohasekai/open-screen-sharing/releases/latest"><img src="assets/readme/github-releases-badge.svg" alt="Get it on GitHub Releases" height="40"></a>
-</p>
+Tilecast is based on [Open Screen Sharing](https://github.com/nekohasekai/open-screen-sharing) by
+nekohasekai and keeps its history. It is a separate project, not endorsed by or associated with the
+original. The iOS, macOS and Android sources are kept only so upstream changes merge cleanly.
 
-## Installation
+## What differs from the original
 
-### iOS
+| Situation | Open Screen Sharing | Tilecast |
+| --- | --- | --- |
+| 4:4:4 on NVIDIA | Decoded on the CPU | Decoded by NVDEC |
+| Refresh rate asked for above 1080p with 4:4:4 | 30 Hz without hardware 4:4:4 | 60 Hz with NVDEC |
+| 10-bit HDR | Not offered without hardware 4:4:4 | Offered with NVDEC |
 
-You can **support my work** by purchasing it on the [App Store](https://apps.apple.com/us/app/open-screen-sharing/id6818992574).
+The statistics overlay has a "Decode" row that names the decoder in use, such as `4:4:4 10-bit NVDEC`.
 
-Or sideload the app by adding the source to SideStore or AltStore:
+## Decoders
 
-```
-https://github.com/nekohasekai/open-screen-sharing/releases/latest/download/altstore.json
-```
+| Stream | Decoder |
+| --- | --- |
+| 4:2:0 | D3D11VA on any GPU, otherwise the CPU |
+| 4:4:4 on NVIDIA (Turing: GTX 16, RTX 20 or newer) | NVDEC |
+| 4:4:4 on anything else | CPU, at up to 1080p60 or a lower frame rate above that |
 
-Or download [OpenScreenSharing.ipa](https://github.com/nekohasekai/open-screen-sharing/releases/latest/download/OpenScreenSharing.ipa) and sideload it.
+NVDEC frames are copied through system memory to the renderer. Sharing them with Direct3D directly
+would lower the load at 5K and above, but is not implemented.
 
-### macOS
+## Status
 
-Install with Homebrew:
+The NVDEC path has been tested against a stand-in driver, not yet on a real NVIDIA GPU with a Mac.
 
-```
-brew install --cask open-screen-sharing
-```
+## Building
 
-Or download and install [OpenScreenSharing.pkg](https://github.com/nekohasekai/open-screen-sharing/releases/latest/download/OpenScreenSharing.pkg).
+GitHub Actions (`.github/workflows/windows.yml`) builds the installers. A `v*` tag publishes a release.
+By hand, on Linux or macOS with Go, Zig 0.15.2 and NASM:
 
-### Android
+    make lib_windows av_windows
 
-You can **support my work** by purchasing it on [Google Play](https://play.google.com/store/apps/details?id=io.nekohasekai.screensharing).
+then on Windows with the .NET 10 SDK, make and NSIS, with `build/` copied over:
 
-Or download the [APK](https://github.com/nekohasekai/open-screen-sharing/releases/latest/download/OpenScreenSharing-universal.apk) and install it directly.
-
-### Nightly builds
-
-You can download and install nightly builds from the [Nightly release](https://github.com/nekohasekai/open-screen-sharing/releases/tag/nightly). For AltStore or SideStore on iOS, the source URL is:
-
-```
-https://github.com/nekohasekai/open-screen-sharing/releases/download/nightly/altstore.json
-```
-
-You can also switch to the Nightly track in the App settings of the macOS app and update directly.
-
-## Roadmap
-
-* [x] Add support for macOS
-* [x] Add support for RDP
-* [x] Publish to iOS App Store
-* [x] Publish to Homebrew
-* [x] Add support for Android
-* [x] Publish to Google Play
-* [ ] Publish to F-Droid
-* [ ] Add support for Linux / Windows?
+    make archive_windows_x64
 
 ## License
 
-```
-Copyright (C) 2026 by nekohasekai <contact-sagernet@sekai.icu>
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program. If not, see <http://www.gnu.org/licenses/>.
-
-In addition, no derivative work may use the name or imply association
-with this application without prior consent.
-```
+GPL-3.0-or-later, with an additional term on the use of the original's name. See [LICENSE](LICENSE).

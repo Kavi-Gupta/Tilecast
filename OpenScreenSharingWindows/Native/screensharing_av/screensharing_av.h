@@ -22,6 +22,12 @@ enum {
     SSAV_CODEC_H264 = 2,
 };
 
+enum {
+    SSAV_DECODER_SOFTWARE = 0,
+    SSAV_DECODER_D3D11VA = 1,
+    SSAV_DECODER_NVDEC = 2,
+};
+
 typedef struct SSAVVideoDecoder SSAVVideoDecoder;
 typedef struct SSAVAudioDecoder SSAVAudioDecoder;
 
@@ -43,6 +49,9 @@ typedef struct SSAVVideoFrame {
     int32_t av_color_primaries;
     int32_t av_color_trc;
     int32_t av_colorspace;
+    // Unused low bits below each sample in planes wider than 8 bits.
+    int32_t sample_shift;
+    int32_t decoder;
 } SSAVVideoFrame;
 
 typedef struct SSAVNV12Picture {

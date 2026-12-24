@@ -19,7 +19,8 @@ public enum DecoderPixelFormats
 
 public sealed class DecoderCapabilities
 {
-    private const int ProbeSize = 64;
+    private const int MainProbeSize = 64;
+    private const int FullChromaProbeSize = 160;
 
     private const string MainParameterSets =
         "0000001840010c01ffff01600000030090000003000003001e928090" +
@@ -27,17 +28,16 @@ public sealed class DecoderCapabilities
         "000000074401c172b42240";
     private const string MainFrame = "0000000c2801af1d80f7015bd6beccf0";
 
+    // NVDEC refuses HEVC pictures below 144x144, so the 4:4:4 probes are larger than the 4:2:0 one.
     private const string FullChromaParameterSets =
-        "0000001740010c01ffff0408000003009e2800000300001eba0240" +
-        "000000284201010408000003009e2800000300001e90041020b2dd49265780b4040000030004000003000420" +
-        "000000084401c172860c0224";
-    private const string FullChromaFrame = "0000000c2801af78ebaefbfe7557cb4f";
+        "0000001740010c01ffff0408000003009e2800000300001eba0240000000284201010408000003009e2800000300001e9002" +
+        "84050b2dd25261780b604000000300400000030042000000084401c07030601120";
+    private const string FullChromaFrame = "000000152801ade0d117ce7322eebaeda718a0000003000c28";
 
     private const string HdrParameterSets =
-        "0000001740010c01ffff0408000003009c0800000300001e959809" +
-        "000000294201010408000003009c0800000300001e900410209b2cacd24995e02d010000030001000003000108" +
-        "000000084401c172860c4224";
-    private const string HdrFrame = "0000000e2801af1380e668e3ff1cfc7f6cf0";
+        "0000001740010c01ffff0408000003009c2800000300001eba02400000002c4201010408000003009c2800000300001e9002" +
+        "840509b2dd25261780b7091009040000030004000003000420000000084401c07030601120";
+    private const string HdrFrame = "000000162801ade0c7a78635fbc3c8fae11db500000300001190";
 
     private static readonly Guid HevcMainProfile = new("5b11d51b-2f4c-4452-bcc3-09f2a1160cc0");
     private static readonly (int Width, int Height)[] HardwareSizes = [(7680, 4320), (3840, 2160), (1920, 1080)];
@@ -99,16 +99,16 @@ public sealed class DecoderCapabilities
         }
         using (device)
         {
-            if (HardwareHevcMaximumSize(device) is not { } hardwareSize || !DecodesInHardware(device, MainParameterSets, MainFrame))
+            if (HardwareHevcMaximumSize(device) is not { } hardwareSize || !DecodesInHardware(device, MainParameterSets, MainFrame, MainProbeSize))
             {
                 return;
             }
             MaximumPixelRate = (long)hardwareSize.Width * hardwareSize.Height * PixelRateFactor;
             SupportsFullChroma = true;
-            FullChromaPixelRate = DecodesInHardware(device, FullChromaParameterSets, FullChromaFrame)
+            FullChromaPixelRate = DecodesInHardware(device, FullChromaParameterSets, FullChromaFrame, FullChromaProbeSize)
                 ? MaximumPixelRate
                 : Math.Min(MaximumPixelRate, SoftwarePixelRate);
-            SupportsHdrDecode = DecodesInHardware(device, HdrParameterSets, HdrFrame);
+            SupportsHdrDecode = DecodesInHardware(device, HdrParameterSets, HdrFrame, FullChromaProbeSize);
         }
     }
 
@@ -145,16 +145,16 @@ public sealed class DecoderCapabilities
         return status == NativeAv.Ok;
     }
 
-    private static bool DecodesInHardware(ID3D11Device device, string parameterSetsHex, string frameHex)
+    private static bool DecodesInHardware(ID3D11Device device, string parameterSetsHex, string frameHex, int size)
     {
         int status = NativeVideoDecoder.Create(NativeAv.CodecHevc, device.NativePointer, Convert.FromHexString(parameterSetsHex), requireHardware: true, out NativeVideoDecoder decoder);
         using (decoder)
         {
             return status == NativeAv.Ok
                 && decoder.Decode(Convert.FromHexString(frameHex), out SsavVideoFrame frame) == NativeAv.Ok
-                && frame.D3D11Texture != 0
-                && frame.Width == ProbeSize
-                && frame.Height == ProbeSize;
+                && frame.Decoder != NativeAv.DecoderSoftware
+                && frame.Width == size
+                && frame.Height == size;
         }
     }
 }

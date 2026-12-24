@@ -12,7 +12,7 @@ public enum InstallationScope
 
 public static class Installation
 {
-    private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenScreenSharing";
+    private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Tilecast";
 
     public static InstallationScope Scope { get; } =
         AppDirectory.IsPortable ? InstallationScope.Portable
