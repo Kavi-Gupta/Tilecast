@@ -148,7 +148,7 @@ $(addprefix build_windows_installer_,$(WINDOWS_ARCHES)): build_windows_installer
 	version="$${WINDOWS_VERSION:-$$(dotnet msbuild $(WINDOWS_PROJECT) -getProperty:Version | tr -d '\r')}"; \
 	rm -f build/Tilecast-$*-setup.exe; \
 	makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$$version -DBUILD_NUMBER=$(WINDOWS_BUILD_NUMBER) -DARCH=$* \
-		-DSOURCE_DIR=../../build/Tilecast-windows-$* \
+		-DSOURCE_DIR="$(CURDIR)/build/Tilecast-windows-$*" \
 		-DOUTPUT=../../build/Tilecast-$*-setup.exe \
 		OpenScreenSharingWindows/Installer/OpenScreenSharing.nsi
 
