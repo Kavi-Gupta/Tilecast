@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][string]$Source, [string]$Screenshot)
 $ErrorActionPreference = 'Stop'
 
-$home2 = Join-Path $env:SystemDrive 'tilecast-test'
+$home2 = Join-Path $env:SystemDrive 'trace-test'
 New-Item -ItemType Directory $home2 | Out-Null
 $exe = Join-Path $home2 'Tilecast.exe'
 Copy-Item $Source $exe
