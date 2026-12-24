@@ -1,32 +1,12 @@
-using Io.Nekohasekai.ScreenSharing.Model;
-using Microsoft.Win32;
-
 namespace Io.Nekohasekai.ScreenSharing.Update;
 
-public enum InstallationScope
-{
-    Portable,
-    CurrentUser,
-    AllUsers,
-}
-
+// The requests understood by the single-file launcher (cmd/tilecast), which waits for this process.
 public static class Installation
 {
-    private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Tilecast";
+    public static bool HasLauncher { get; } = Environment.GetEnvironmentVariable("TILECAST_LAUNCHER") == "1";
 
-    public static InstallationScope Scope { get; } =
-        AppDirectory.IsPortable ? InstallationScope.Portable
-        : InstalledAt(Registry.CurrentUser) ? InstallationScope.CurrentUser
-        : InstalledAt(Registry.LocalMachine) ? InstallationScope.AllUsers
-        : InstallationScope.Portable;
+    public static void RestartAfterExit() => File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "launcher.restart"), "");
 
-    private static bool InstalledAt(RegistryKey root)
-    {
-        using var key = root.OpenSubKey(UninstallKey);
-        return key?.GetValue("InstallLocation") is string location &&
-               string.Equals(
-                   Path.TrimEndingDirectorySeparator(Path.GetFullPath(location)),
-                   Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),
-                   StringComparison.OrdinalIgnoreCase);
-    }
+    public static void UpdateAfterExit(string package) =>
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "launcher.update"), package);
 }

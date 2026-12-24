@@ -126,16 +126,16 @@ WINDOWS_PROJECT := OpenScreenSharingWindows/OpenScreenSharingWindows.csproj
 WINDOWS_ARCHES := x64 arm64
 WINDOWS_BUILD_NUMBER ?= 0
 
-.PHONY: $(addprefix publish_windows_,$(WINDOWS_ARCHES)) $(addprefix build_windows_installer_,$(WINDOWS_ARCHES)) $(addprefix build_windows_portable_,$(WINDOWS_ARCHES)) $(addprefix archive_windows_,$(WINDOWS_ARCHES))
+.PHONY: $(addprefix publish_windows_,$(WINDOWS_ARCHES)) $(addprefix build_windows_launcher_,$(WINDOWS_ARCHES)) $(addprefix pack_windows_,$(WINDOWS_ARCHES)) $(addprefix archive_windows_,$(WINDOWS_ARCHES))
 
 build_windows:
 	dotnet build $(WINDOWS_PROJECT) -c Debug --ucr 2>&1 | grep -A 3 -e ": error " -e "Build succeeded" -e "Build FAILED"
 
-release_windows: lib_windows av_windows strings_windows archive_windows
+release_windows: lib_windows av_windows strings_windows $(addprefix build_windows_launcher_,$(WINDOWS_ARCHES)) archive_windows
 
 archive_windows: $(addprefix archive_windows_,$(WINDOWS_ARCHES))
 
-$(addprefix archive_windows_,$(WINDOWS_ARCHES)): archive_windows_%: publish_windows_% build_windows_installer_% build_windows_portable_%
+$(addprefix archive_windows_,$(WINDOWS_ARCHES)): archive_windows_%: publish_windows_% pack_windows_%
 
 $(addprefix publish_windows_,$(WINDOWS_ARCHES)): publish_windows_%:
 	set -e; \
@@ -143,22 +143,13 @@ $(addprefix publish_windows_,$(WINDOWS_ARCHES)): publish_windows_%:
 	rm -rf build/Tilecast-windows-$*; \
 	dotnet publish $(WINDOWS_PROJECT) -c Release -r win-$* -o build/Tilecast-windows-$* -p:Version=$$version -p:BuildNumber=$(WINDOWS_BUILD_NUMBER)
 
-$(addprefix build_windows_installer_,$(WINDOWS_ARCHES)): build_windows_installer_%:
-	set -e; \
-	version="$${WINDOWS_VERSION:-$$(dotnet msbuild $(WINDOWS_PROJECT) -getProperty:Version | tr -d '\r')}"; \
-	rm -f build/Tilecast-$*-setup.exe; \
-	makensis -V2 -INPUTCHARSET UTF8 -DVERSION=$$version -DBUILD_NUMBER=$(WINDOWS_BUILD_NUMBER) -DARCH=$* \
-		-DSOURCE_DIR="$(CURDIR)/build/Tilecast-windows-$*" \
-		-DOUTPUT=../../build/Tilecast-$*-setup.exe \
-		OpenScreenSharingWindows/Installer/OpenScreenSharing.nsi
+$(addprefix build_windows_launcher_,$(WINDOWS_ARCHES)): build_windows_launcher_%:
+	mkdir -p build/launcher
+	cd cmd/tilecast && zig rc /:output-format coff /:target $(if $(filter arm64,$*),aarch64,x86_64) /fo rsrc_windows_$(if $(filter arm64,$*),arm64,amd64).syso launcher.rc
+	CGO_ENABLED=0 GOOS=windows GOARCH=$(if $(filter arm64,$*),arm64,amd64) go build -trimpath -ldflags "-s -w -H=windowsgui" -o build/launcher/$*.exe ./cmd/tilecast
 
-$(addprefix build_windows_portable_,$(WINDOWS_ARCHES)): build_windows_portable_%:
-	rm -rf build/portable-$* build/Tilecast-$*-portable.zip
-	mkdir -p build/portable-$*
-	cp -R build/Tilecast-windows-$* build/portable-$*/Tilecast
-	mkdir build/portable-$*/Tilecast/data
-	"$${SYSTEMROOT:-$$SystemRoot}/System32/tar.exe" -a -cf build/Tilecast-$*-portable.zip -C build/portable-$* Tilecast
-	rm -rf build/portable-$*
+$(addprefix pack_windows_,$(WINDOWS_ARCHES)): pack_windows_%:
+	go run ./cmd/internal/pack_windows build/launcher/$*.exe build/Tilecast-windows-$* build/$(if $(filter arm64,$*),Tilecast-arm64,Tilecast).exe
 
 fmt:
 	gofumpt -l -w cmd libsharing internal

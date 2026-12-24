@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Xml.Linq;
 using Io.Nekohasekai.ScreenSharing.Interop;
 using Io.Nekohasekai.ScreenSharing.Model;
+using Io.Nekohasekai.ScreenSharing.Update;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using GoCrashFile = Io.Nekohasekai.Libsharing.CrashFile;
@@ -72,6 +73,11 @@ internal static class CrashReports
             _dump = File.OpenHandle(Path.Combine(pending, "native.dmp"), FileMode.OpenOrCreate, FileAccess.Write, share);
             CrashFiles[0] = _log.DangerousGetHandle();
             CrashFiles[1] = _dump.DangerousGetHandle();
+            if (Installation.HasLauncher)
+            {
+                // Minidumps need a registry entry, which a crash would leave behind.
+                return;
+            }
             using var modules = Registry.CurrentUser.CreateSubKey(WerModules);
             modules.SetValue(ModulePath, 0, RegistryValueKind.DWord);
             fixed (nint* context = CrashFiles)
@@ -140,7 +146,7 @@ internal static class CrashReports
         ManagedLog = null;
         try
         {
-            if (_dump != null)
+            if (_dump != null && !Installation.HasLauncher)
             {
                 fixed (nint* context = CrashFiles)
                 {

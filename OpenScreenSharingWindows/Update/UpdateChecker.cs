@@ -49,8 +49,8 @@ public static class UpdateChecker
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(30);
     private static readonly HttpClient Http = CreateHttpClient();
-    private static readonly Uri StableEndpoint = new("https://api.github.com/repos/Kavi-Gupta/native-windows-client-for-apple-high-performance-screen-sharing/releases/latest");
-    private static readonly Uri NightlyEndpoint = new("https://api.github.com/repos/Kavi-Gupta/native-windows-client-for-apple-high-performance-screen-sharing/releases/tags/nightly");
+    private static readonly Uri StableEndpoint = new("https://api.github.com/repos/Kavi-Gupta/Tilecast/releases/latest");
+    private static readonly Uri NightlyEndpoint = new("https://api.github.com/repos/Kavi-Gupta/Tilecast/releases/tags/nightly");
 
     public static async Task<AvailableUpdate?> CheckAsync(UpdateTrack track, string token, CancellationToken cancellationToken = default)
     {
@@ -77,9 +77,7 @@ public static class UpdateChecker
             return null;
         }
 
-        var architecture = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
-        var kind = Installation.Scope == InstallationScope.Portable ? "portable.zip" : "setup.exe";
-        var assetName = $"Tilecast-{architecture}-{kind}";
+        var assetName = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "Tilecast-arm64.exe" : "Tilecast.exe";
         if (release.Assets.FirstOrDefault(asset => asset.Name == assetName) is not { } package)
         {
             return null;

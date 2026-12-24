@@ -6,11 +6,28 @@ A native Windows client for the high-performance screen sharing built into macOS
 - HEVC 4:4:4 video, up to 60 fps, plus 10-bit HDR when the PC's display supports it.
 - Hardware 4:4:4 decoding on NVIDIA GPUs through NVDEC.
 - A virtual display that follows the window size, audio, microphone, clipboard and file transfer.
+- One `.exe` to download. No setup, and nothing left behind when you delete it.
 - Saved Macs, with passwords encrypted for your Windows account by Windows data protection (DPAPI).
 
 Tilecast is based on [Open Screen Sharing](https://github.com/nekohasekai/open-screen-sharing) by
 nekohasekai and keeps its history. It is a separate project, not endorsed by or associated with the
 original. The iOS, macOS and Android sources are kept only so upstream changes merge cleanly.
+
+## Download
+
+Get `Tilecast.exe` from the [latest build](https://github.com/Kavi-Gupta/Tilecast/releases/tag/nightly)
+and run it (`Tilecast-arm64.exe` on ARM PCs). It is not code-signed, so SmartScreen may ask first.
+
+The file unpacks itself into one temporary folder and removes that folder when it closes. Settings and
+encrypted passwords are stored inside `Tilecast.exe` itself, in NTFS alternate data streams, so:
+
+- Deleting the file deletes them too. Close the app first.
+- Copying the file to a non-NTFS drive, a cloud folder or a zip leaves them behind.
+- Replacing it with a fresh download starts over. The built-in updater keeps them.
+- After a power loss or a forced shutdown the temporary folder stays until the next start.
+
+It writes no registry entries, jump lists or shortcuts. Windows keeps records of its own about any
+program that runs, such as Prefetch, and a firewall rule if you answer a firewall prompt.
 
 ## What differs from the original
 
@@ -39,12 +56,13 @@ The NVDEC path has been tested against a stand-in driver, not yet on a real NVID
 
 ## Building
 
-GitHub Actions (`.github/workflows/windows.yml`) builds the installers. A `v*` tag publishes a release.
-By hand, on Linux or macOS with Go, Zig 0.15.2 and NASM:
+GitHub Actions (`.github/workflows/windows.yml`) builds every push to `main` and replaces the
+[nightly release](https://github.com/Kavi-Gupta/Tilecast/releases/tag/nightly). A `v*` tag publishes a
+lasting release. By hand, on Linux or macOS with Go, Zig 0.15.2 and NASM:
 
-    make lib_windows av_windows
+    make lib_windows av_windows build_windows_launcher_x64
 
-then on Windows with the .NET 10 SDK, make and NSIS, with `build/` copied over:
+then on Windows with the .NET 10 SDK, Go and make, with `build/` copied over:
 
     make archive_windows_x64
 

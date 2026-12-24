@@ -32,7 +32,11 @@ public partial class ScreenSharingApp : Application
         DecoderCapabilities.Prepare();
         _ = AppDatabase.Shared;
         _ = Task.Run(AppDirectory.CleanTemporaryTransfers);
-        JumpListManager.Start();
+        // Windows keeps jump lists after the app is gone, so the single-file app has none.
+        if (!Installation.HasLauncher)
+        {
+            JumpListManager.Start();
+        }
 
         var mainWindow = EnsureMainWindow();
         mainWindow.Activate();
@@ -71,6 +75,12 @@ public partial class ScreenSharingApp : Application
 
     public void Relaunch()
     {
+        if (Installation.HasLauncher)
+        {
+            Installation.RestartAfterExit();
+            ExitApplication();
+            return;
+        }
         CrashReports.Uninstall();
         AppInstance.GetCurrent().UnregisterKey();
         try

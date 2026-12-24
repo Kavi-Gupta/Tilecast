@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Io.Nekohasekai.ScreenSharing.Interop;
 using Io.Nekohasekai.ScreenSharing.Model;
+using Io.Nekohasekai.ScreenSharing.Update;
 
 namespace Io.Nekohasekai.ScreenSharing.App;
 
@@ -62,7 +63,10 @@ public static unsafe class JumpListManager
             return;
         }
         _openComputers = next;
-        Schedule();
+        if (!Installation.HasLauncher)
+        {
+            Schedule();
+        }
     }
 
     private static void Schedule()

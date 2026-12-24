@@ -16,3 +16,4 @@ AGENTS.md
 /OpenScreenSharingWindows/bin/
 /OpenScreenSharingWindows/obj/
 /service-account-credentials.json
+/cmd/tilecast/*.syso

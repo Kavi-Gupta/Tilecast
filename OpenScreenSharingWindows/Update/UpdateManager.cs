@@ -21,7 +21,6 @@ public sealed class UpdateManager : INotifyPropertyChanged
     private const string GitHubTokenKey = "githubToken";
     private const string TrackKey = "updateTrack";
     private const string PresentedBuildKey = "presentedUpdateBuild";
-    private const int ErrorCancelled = 1223;
 
     private static readonly Guid DownloadsFolder = new("374DE290-123F-4565-9164-39C4925E467B");
 
@@ -43,7 +42,7 @@ public sealed class UpdateManager : INotifyPropertyChanged
     {
         _checksAutomatically = _store.Value(ChecksAutomaticallyKey, ModelJsonContext.Default.NullableBoolean) ?? false;
         _githubToken = _store.ProtectedString(GitHubTokenKey) ?? "";
-        _track = _store.Value(TrackKey, UpdateJsonContext.Default.NullableUpdateTrack) ?? UpdateTrack.Stable;
+        _track = _store.Value(TrackKey, UpdateJsonContext.Default.NullableUpdateTrack) ?? UpdateTrack.Nightly;
     }
 
     public bool ChecksAutomatically
@@ -201,41 +200,13 @@ public sealed class UpdateManager : INotifyPropertyChanged
                 GitHubToken,
                 progress => UiDispatcher.Post(() => Progress = progress));
             Phase = UpdatePhase.Installing;
-            var scope = Installation.Scope;
-            await Task.Run(() =>
+            if (!Installation.HasLauncher)
             {
-                switch (scope)
-                {
-                    case InstallationScope.Portable:
-                        RevealInDownloads(package);
-                        break;
-                    case InstallationScope.CurrentUser:
-                        var startInfo = new ProcessStartInfo(package, "/S /CurrentUser /Relaunch")
-                        {
-                            UseShellExecute = false,
-                        };
-                        startInfo.Environment["__COMPAT_LAYER"] = "RunAsInvoker";
-                        Process.Start(startInfo)!.Dispose();
-                        break;
-                    case InstallationScope.AllUsers:
-                        Process.Start(new ProcessStartInfo(package, "/S /AllUsers /Relaunch")
-                        {
-                            UseShellExecute = true,
-                            Verb = "runas",
-                        })!.Dispose();
-                        break;
-                }
-            });
-            if (scope == InstallationScope.Portable)
-            {
+                await Task.Run(() => RevealInDownloads(package));
                 Phase = UpdatePhase.Idle;
                 return true;
             }
-        }
-        catch (Win32Exception error) when (error.NativeErrorCode == ErrorCancelled)
-        {
-            Phase = UpdatePhase.Idle;
-            return false;
+            Installation.UpdateAfterExit(package);
         }
         catch (Exception error)
         {
