@@ -65,7 +65,7 @@ public static class TestWindow {
 '@
 function Handle { (App).MainWindowHandle }
 function Position { $rect = [WindowRect]::new(); [void][TestWindow]::GetWindowRect((Handle), [ref]$rect); "$($rect.Left),$($rect.Top)" }
-function Move($x, $y) {
+function MoveTo($x, $y) {
     # No size, no order, no activation.
     [void][TestWindow]::SetWindowPos((Handle), [IntPtr]::Zero, $x, $y, 0, 0, 0x15)
     Start-Sleep -Milliseconds 300
@@ -85,8 +85,8 @@ if ($Screenshot) {
     $bitmap.Save($Screenshot, [Drawing.Imaging.ImageFormat]::Jpeg)
 }
 Pass 'the app opens'
-foreach ($step in 1..10) { Move ($step * 8) ($step * 4) }
-Move 90 50
+foreach ($step in 1..10) { MoveTo ($step * 8) ($step * 4) }
+MoveTo 90 50
 $moved = Position
 Pass "the window moves to $moved"
 Set-Content (Marker first.txt) 'first'
