@@ -7,10 +7,10 @@ import (
 
 func TestTwoVirtualDisplaysComeFirst(t *testing.T) {
 	client := newInputClient(ClientMessageVirtualDisplay)
-	if client.SetTwoVirtualDisplays(1920, 1080, 2) == nil {
+	if client.SetFixedVirtualDisplays(2, 1920, 1080, 2) == nil {
 		t.Error("two displays accepted on a running connection")
 	}
-	client.options.Prepare = func(client *Client) error { return client.SetTwoVirtualDisplays(1920, 1080, 2) }
+	client.options.Prepare = func(client *Client) error { return client.SetFixedVirtualDisplays(2, 1920, 1080, 2) }
 	messages, err := client.prepare()
 	if err != nil {
 		t.Fatal(err)
@@ -44,8 +44,26 @@ func TestTwoVirtualDisplaysComeFirst(t *testing.T) {
 	}
 }
 
+func TestOneFixedVirtualDisplay(t *testing.T) {
+	client := newInputClient(ClientMessageVirtualDisplay)
+	client.options.Prepare = func(client *Client) error { return client.SetFixedVirtualDisplays(1, 1920, 1080, 2) }
+	messages, err := client.prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 1 || messages[0][0] != ClientMessageVirtualDisplay {
+		t.Fatalf("messages %x", messages)
+	}
+	if count := binary.BigEndian.Uint16(messages[0][6:]); count != 1 {
+		t.Errorf("%d displays", count)
+	}
+	if flags := binary.BigEndian.Uint32(messages[0][4+8+0x7a:]); flags != 0 {
+		t.Errorf("display flags %#x", flags)
+	}
+}
+
 func TestOneVirtualDisplayFollowsTheWindow(t *testing.T) {
-	message := virtualDisplayMessage(1, 1280, 800, 2, 5000, 5000, 60, false)
+	message := virtualDisplayMessage(1, true, 1280, 800, 2, 5000, 5000, 60, false)
 	if flags := binary.BigEndian.Uint32(message[4+8+0x7a:]); flags != 1 {
 		t.Errorf("display flags %#x", flags)
 	}

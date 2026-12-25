@@ -122,7 +122,7 @@ func (c *Client) startMediaSessionLocked(offer *media.Offer, sink media.Sink) (*
 		Restart: func() bool {
 			c.access.Lock()
 			defer c.access.Unlock()
-			if c.media != session || c.virtualDisplay == nil || c.virtualDisplay.count > 1 {
+			if c.media != session || c.virtualDisplay == nil || c.virtualDisplay.fixed {
 				return false
 			}
 			c.logger.Warn("media stream is silent after the answer, reconfiguring the virtual display")
@@ -136,7 +136,7 @@ func (c *Client) startMediaSessionLocked(offer *media.Offer, sink media.Sink) (*
 	request, hdr := c.virtualDisplay, c.hdr
 	c.access.Unlock()
 	err := c.SetMediaStream(true)
-	if err == nil && restarted && request != nil && request.count == 1 {
+	if err == nil && restarted && request != nil && !request.fixed {
 		err = c.outbox.Push(c.displayConfiguration(*request, hdr), false)
 	}
 	if err != nil {

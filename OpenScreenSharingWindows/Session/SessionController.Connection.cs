@@ -205,9 +205,9 @@ public sealed partial class SessionController
         SetAwaitsVirtualDisplay(WantsVirtualDisplay);
         _virtualDisplayRequests.Open();
         RequestVirtualDisplay();
-        if (ShowsTwoDisplays)
+        if (UsesFixedDisplays)
         {
-            session.SetTwoVirtualDisplays(VirtualDisplayMode.OneOfTwo(_screenSize, session.DisplayWidthMultiple));
+            session.SetFixedVirtualDisplays(ShowsTwoDisplays ? 2 : 1, VirtualDisplayMode.Fixed(_screenSize, session.DisplayWidthMultiple));
         }
         if (_usesHighPerformance)
         {
@@ -368,7 +368,7 @@ public sealed partial class SessionController
         {
             if (failure.Kind == SessionFailureKind.ConnectionLost && _phase is SessionPhase.Connected)
             {
-                GiveUpTwoDisplays();
+                GiveUpFixedDisplays();
             }
             var unreachable = failure.Kind is SessionFailureKind.Unreachable or SessionFailureKind.HostNotFound;
             var retryable = failure.Kind == SessionFailureKind.ConnectionLost || (reconnecting && unreachable);

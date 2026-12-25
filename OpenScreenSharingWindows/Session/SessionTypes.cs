@@ -79,6 +79,8 @@ public sealed record RemoteDisplay(
     bool IsVirtual)
 {
     public PixelRect Area { get; init; }
+    public (int X, int Y) Origin { get; init; }
+    public bool IsMirrored { get; init; }
 }
 
 // Pixels of the remote framebuffer.

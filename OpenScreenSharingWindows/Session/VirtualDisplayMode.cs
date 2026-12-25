@@ -52,8 +52,8 @@ public readonly record struct VirtualDisplayMode(int Width, int Height, int Dens
             : 0;
 
     // Apple's viewer asks for two displays of 1920x1080 points. A Mac refuses more than 3840x2160
-    // pixels for each, so other shapes stay inside that.
-    public static VirtualDisplayMode OneOfTwo(Size screen, int widthMultiple)
+    // pixels for each of them, so other shapes stay inside that.
+    public static VirtualDisplayMode Fixed(Size screen, int widthMultiple)
     {
         const int width = 1920;
         const int height = 1080;

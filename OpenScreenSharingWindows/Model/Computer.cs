@@ -54,6 +54,7 @@ public readonly record struct WindowSize(double Width, double Height);
 public enum HighPerformanceDisplays
 {
     MatchWindow,
+    FixedVirtual,
     TwoVirtual,
     MacDisplay,
 }

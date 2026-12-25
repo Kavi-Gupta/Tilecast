@@ -219,9 +219,10 @@ public static class SessionCommands
     public static string Title(this HighPerformanceDisplays displays) =>
         displays switch
         {
+            HighPerformanceDisplays.FixedVirtual => L.Tr("Virtual Display, Fixed Size"),
             HighPerformanceDisplays.TwoVirtual => L.Tr("Two Virtual Displays"),
             HighPerformanceDisplays.MacDisplay => L.Tr("Mac’s Own Display"),
-            _ => L.Tr("One Virtual Display"),
+            _ => L.Tr("Virtual Display, Matches Window"),
         };
 
     public static string Glyph(this SessionCommand command, SessionController controller) =>

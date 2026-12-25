@@ -125,6 +125,14 @@ public sealed partial class DebugInfoOverlay : UserControl
             ? string.Create(CultureInfo.InvariantCulture, $"{(int)size.Width}x{(int)size.Height}")
             : Missing;
 
+    // Points and origin first, then pixels: where the Mac puts each display decides where input lands.
+    public static string DisplayLayout(IReadOnlyList<RemoteDisplay> displays) =>
+        displays.Count == 0
+            ? Missing
+            : string.Join('\n', displays.Select(display => string.Create(
+                CultureInfo.InvariantCulture,
+                $"{(display.IsVirtual ? "V" : "P")}{(display.IsMain ? "*" : "")}{(display.IsMirrored ? "m" : "")} {display.Width}x{display.Height}@{display.Origin.X},{display.Origin.Y} px {display.Area.Width}x{display.Area.Height}@{display.Area.X},{display.Area.Y}")));
+
     public static string FrameRate(Figures? figures) =>
         figures?.ShownPerSecond is { } fps ? string.Create(CultureInfo.InvariantCulture, $"{fps:F0} fps") : Missing;
 

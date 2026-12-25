@@ -41,6 +41,9 @@ public sealed partial class SessionController
     public bool UsesHighPerformance => _usesHighPerformance;
     public HighPerformanceDisplays HighPerformanceDisplays => _highPerformanceDisplays;
     public bool ShowsTwoDisplays => _usesHighPerformance && _highPerformanceDisplays == HighPerformanceDisplays.TwoVirtual;
+    private bool UsesFixedDisplays =>
+        _usesHighPerformance &&
+        _highPerformanceDisplays is HighPerformanceDisplays.FixedVirtual or HighPerformanceDisplays.TwoVirtual;
     public SessionQuality Quality => _quality;
     public Size ImageSize => _imageSize;
     public ScreenPicture Picture => _picture;
@@ -115,7 +118,7 @@ public sealed partial class SessionController
     public string? HdrUnavailableReason =>
         _networkConfiguration.Chroma == ChromaSampling.Yuv420
             ? L.Tr("needs Network Quality “Local Network” or “High Definition”")
-        : _highPerformanceDisplays != HighPerformanceDisplays.MatchWindow ? L.Tr("needs a single virtual display")
+        : _highPerformanceDisplays != HighPerformanceDisplays.MatchWindow ? L.Tr("needs the virtual display that matches the window")
         : !DecoderCapabilities.Current.SupportsHdrDecode ? L.Tr("this GPU can’t decode it")
         : !_displaySupportsHdr ? L.Tr("turn on HDR in Windows display settings")
         : !_capabilities.HasFlag(SessionCapabilities.HighPerformance) ? L.Tr("not offered by this Mac")
@@ -144,10 +147,10 @@ public sealed partial class SessionController
         Notify(nameof(CanUseHdr));
     }
 
-    // Without this, a Mac that refuses two displays would refuse every later connection as well.
-    private void GiveUpTwoDisplays()
+    // Without this, a Mac that refuses these displays would refuse every later connection as well.
+    private void GiveUpFixedDisplays()
     {
-        if (!ShowsTwoDisplays || _hasPicture)
+        if (!UsesFixedDisplays || _hasPicture)
         {
             return;
         }
@@ -155,8 +158,8 @@ public sealed partial class SessionController
         NotifyHighPerformanceDisplays();
         RememberState();
         Alert = AlertState.Failure(
-            L.Tr("Two Displays Turned Off"),
-            new InvalidOperationException(L.Tr("The Mac ended the connection before it showed two virtual displays.")));
+            L.Tr("Virtual Display Changed"),
+            new InvalidOperationException(L.Tr("The Mac ended the connection before it showed a picture. The virtual display follows the window again.")));
     }
 
     private void StartHighPerformanceIfDisplayReady()
@@ -275,7 +278,7 @@ public sealed partial class SessionController
             return;
         }
         var started = _picture.Kind != ScreenPictureKind.None;
-        GiveUpTwoDisplays();
+        GiveUpFixedDisplays();
         ReleaseAllKeys();
         Teardown();
         Phase = new SessionPhase.Failed(new SessionFailure(

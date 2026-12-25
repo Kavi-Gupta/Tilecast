@@ -60,6 +60,9 @@
                 <TextBlock Style="{StaticResource DebugValueStyle}"
                            Text="{x:Bind local:DebugInfoOverlay.Decoding(Controller.DebugInfo.CurrentFigures), Mode=OneWay}" />
             </Grid>
+            <TextBlock Style="{StaticResource DebugTextStyle}"
+                       MaxLines="8" TextWrapping="Wrap"
+                       Text="{x:Bind local:DebugInfoOverlay.DisplayLayout(Controller.Displays), Mode=OneWay}" />
 
             <Grid Style="{StaticResource DebugRowStyle}" Margin="0,4,0,0">
                 <Grid.ColumnDefinitions>

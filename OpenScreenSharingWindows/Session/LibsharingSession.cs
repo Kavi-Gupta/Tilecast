@@ -216,8 +216,8 @@ public sealed class LibsharingSession
     public void SetVirtualDisplay(VirtualDisplayMode mode, int largestSide) =>
         Call(session => session.SetVirtualDisplay(mode.Width, mode.Height, mode.Density, largestSide, largestSide));
 
-    public void SetTwoVirtualDisplays(VirtualDisplayMode mode) =>
-        Call(session => session.SetTwoVirtualDisplays(mode.Width, mode.Height, mode.Density));
+    public void SetFixedVirtualDisplays(int count, VirtualDisplayMode mode) =>
+        Call(session => session.SetFixedVirtualDisplays(count, mode.Width, mode.Height, mode.Density));
 
     public void SetVisible(bool visible) => Call(session => session.SetVisible(visible));
 
@@ -674,6 +674,8 @@ public sealed class LibsharingSession
                 result.Add(new RemoteDisplay(d.DisplayID, name, d.LogicalWidth, d.LogicalHeight, d.IsMain, d.IsVirtual)
                 {
                     Area = new PixelRect(d.X, d.Y, d.Width, d.Height),
+                    Origin = (d.LogicalX, d.LogicalY),
+                    IsMirrored = d.IsMirrored,
                 });
             }
 

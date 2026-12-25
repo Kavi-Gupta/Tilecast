@@ -141,10 +141,10 @@ func (r rfbRemote) serverInfo() ServerInfo {
 
 func (r rfbRemote) apply(setup sessionSetup) {
 	info := r.serverInfo()
-	if display := setup.display; display != nil && display.two && info.SupportsVirtualDisplay {
-		err := r.SetTwoVirtualDisplays(int(display.width), int(display.height), display.density)
+	if display := setup.display; display != nil && display.fixedCount > 0 && info.SupportsVirtualDisplay {
+		err := r.SetFixedVirtualDisplays(int(display.fixedCount), int(display.width), int(display.height), display.density)
 		if err != nil {
-			r.Logger().Warn("ask for two virtual displays", "error", err)
+			r.Logger().Warn("ask for fixed virtual displays", "error", err)
 		}
 	} else if display != nil && info.SupportsVirtualDisplay {
 		err := r.Client.SetVirtualDisplay(int(display.width), int(display.height), display.density, int(display.maximumWidth), int(display.maximumHeight))
@@ -355,7 +355,7 @@ type sessionSetup struct {
 }
 
 type virtualDisplay struct {
-	two           bool
+	fixedCount    int32
 	width         int32
 	height        int32
 	density       float64
@@ -759,20 +759,20 @@ func (s *Session) SetVirtualDisplay(width int32, height int32, density float64, 
 	return client.SetVirtualDisplay(int(width), int(height), density, int(maximumWidth), int(maximumHeight))
 }
 
-// SetTwoVirtualDisplays has an effect only before Connect.
-func (s *Session) SetTwoVirtualDisplays(width int32, height int32, density float64) error {
+// SetFixedVirtualDisplays has an effect only before Connect.
+func (s *Session) SetFixedVirtualDisplays(count int32, width int32, height int32, density float64) error {
 	if s.options.Protocol != ProtocolRFB {
-		return E.New("two virtual displays are not supported over RDP")
+		return E.New("fixed virtual displays are not supported over RDP")
 	}
 	err := rfb.CheckVirtualDisplay(int(width), int(height), density)
 	if err != nil {
 		return err
 	}
 	_, kept := s.pending(func(setup *sessionSetup) {
-		setup.display = &virtualDisplay{two: true, width: width, height: height, density: density}
+		setup.display = &virtualDisplay{fixedCount: count, width: width, height: height, density: density}
 	})
 	if !kept {
-		return E.New("two virtual displays can be asked for only while connecting")
+		return E.New("fixed virtual displays can be asked for only while connecting")
 	}
 	return nil
 }

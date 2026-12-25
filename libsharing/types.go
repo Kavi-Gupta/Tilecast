@@ -246,6 +246,8 @@ func newServerInfo(info rfb.ServerInfo, platform int32) ServerInfo {
 type Display struct {
 	DisplayID int64
 
+	LogicalX      int32
+	LogicalY      int32
 	LogicalWidth  int32
 	LogicalHeight int32
 
@@ -254,8 +256,9 @@ type Display struct {
 	Width  int32
 	Height int32
 
-	IsMain    bool
-	IsVirtual bool
+	IsMain     bool
+	IsVirtual  bool
+	IsMirrored bool
 }
 
 type DisplayList struct {
@@ -274,6 +277,8 @@ func newDisplayList(layout *rfb.DisplayLayout) DisplayList {
 		Displays: common.Map(layout.Displays, func(display rfb.Display) Display {
 			return Display{
 				DisplayID:     int64(display.ID),
+				LogicalX:      int32(display.Logical.X),
+				LogicalY:      int32(display.Logical.Y),
 				LogicalWidth:  int32(display.Logical.Width),
 				LogicalHeight: int32(display.Logical.Height),
 				X:             int32(display.Backing.X),
@@ -282,6 +287,7 @@ func newDisplayList(layout *rfb.DisplayLayout) DisplayList {
 				Height:        int32(display.Backing.Height),
 				IsMain:        display.Flags&rfb.DisplayFlagMain != 0,
 				IsVirtual:     display.Flags&rfb.DisplayFlagVirtual != 0,
+				IsMirrored:    display.Flags&rfb.DisplayFlagMirrored != 0,
 			}
 		}),
 	}

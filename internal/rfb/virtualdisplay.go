@@ -10,6 +10,7 @@ import (
 
 type virtualDisplayRequest struct {
 	count         int
+	fixed         bool
 	width         int
 	height        int
 	density       float64
@@ -29,7 +30,7 @@ func (c *Client) displayConfiguration(request virtualDisplayRequest, hdr bool) [
 	if rate > 0 && !media.Supports60FPS(rate, pixelWidth*request.count, pixelHeight) {
 		refreshRate = 30
 	}
-	return virtualDisplayMessage(request.count, request.width, request.height, request.density, request.maximumWidth, request.maximumHeight, refreshRate, hdr)
+	return virtualDisplayMessage(request.count, !request.fixed, request.width, request.height, request.density, request.maximumWidth, request.maximumHeight, refreshRate, hdr)
 }
 
 func (c *Client) SetVirtualDisplay(width, height int, density float64, maximumWidth, maximumHeight int) error {
@@ -40,33 +41,40 @@ func (c *Client) SetVirtualDisplay(width, height int, density float64, maximumWi
 	return c.reconfigureVirtualDisplayLocked()
 }
 
-// SetTwoVirtualDisplays works only from Options.Prepare: the Mac has to build both displays
-// before it offers the video, and it combines them into one video unless all displays are
-// selected by then (rootshell-vnc, TransportSession.executeActions).
-func (c *Client) SetTwoVirtualDisplays(width, height int, density float64) error {
+// SetFixedVirtualDisplays asks for one or two displays that keep their size.
+// It works only from Options.Prepare: the Mac has to build two
+// displays before it offers the video, and it combines them into one video unless all displays
+// are selected by then (rootshell-vnc, TransportSession.executeActions).
+func (c *Client) SetFixedVirtualDisplays(count, width, height int, density float64) error {
+	if count != 1 && count != 2 {
+		return E.New("rfb: ", count, " virtual displays; a Mac makes 1 or 2")
+	}
 	if !c.info.Accepts(ClientMessageVirtualDisplay) {
-		return E.New("rfb: two displays need a Mac that offers virtual displays")
+		return E.New("rfb: fixed displays need a Mac that offers virtual displays")
 	}
 	c.access.Lock()
 	defer c.access.Unlock()
 	if !c.preparing {
-		return E.New("rfb: two virtual displays can be asked for only while connecting")
+		return E.New("rfb: fixed virtual displays can be asked for only while connecting")
 	}
 	request := virtualDisplayRequest{
-		count: 2, width: width, height: height, density: density,
-		maximumWidth: twoDisplaysLargestWidth, maximumHeight: twoDisplaysLargestHeight,
+		count: count, fixed: true, width: width, height: height, density: density,
+		maximumWidth: fixedDisplayLargestWidth, maximumHeight: fixedDisplayLargestHeight,
 	}
 	c.virtualDisplay = &request
 	err := c.sendDisplayChangeLocked(c.displayConfiguration(request, false), false)
 	if err != nil {
 		return err
 	}
+	if count == 1 {
+		return nil
+	}
 	return c.sendDisplayChangeLocked(setDisplayMessage(0), true)
 }
 
 const (
-	twoDisplaysLargestWidth  = 3840
-	twoDisplaysLargestHeight = 2160
+	fixedDisplayLargestWidth  = 3840
+	fixedDisplayLargestHeight = 2160
 )
 
 func (c *Client) SetHDR(enabled bool) error {
@@ -83,7 +91,7 @@ func (c *Client) SetHDR(enabled bool) error {
 }
 
 func (c *Client) reconfigureVirtualDisplayLocked() error {
-	if c.virtualDisplay == nil || c.virtualDisplay.count > 1 {
+	if c.virtualDisplay == nil || c.virtualDisplay.fixed {
 		return nil
 	}
 	return c.sendDisplayChangeLocked(c.displayConfiguration(*c.virtualDisplay, c.hdr), false)
