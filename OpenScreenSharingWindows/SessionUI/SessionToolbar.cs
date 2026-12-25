@@ -104,7 +104,7 @@ internal static class SessionCommandMenus
             case SessionCommand.Resolution or SessionCommand.QuickInput:
                 var submenu = new MenuFlyoutSubItem
                 {
-                    Text = command.Title(),
+                    Text = command.TitleWithReason(controller),
                     Icon = AppIcons.Create(command.Glyph()),
                 };
                 if (command == SessionCommand.Resolution)

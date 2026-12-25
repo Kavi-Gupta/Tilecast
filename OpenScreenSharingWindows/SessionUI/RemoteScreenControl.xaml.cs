@@ -380,6 +380,7 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
         {
             _isPointerReleased = true;
             UpdatePointerLock();
+            _controller.NotifyPointerReleasedByKeys();
         }
     }
 

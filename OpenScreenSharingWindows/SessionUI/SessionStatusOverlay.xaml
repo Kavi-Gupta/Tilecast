@@ -67,7 +67,7 @@
                 Margin="0,12,0,0"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Top">
-            <TextBlock x:Name="PointerLockHintText" Style="{StaticResource BodyTextBlockStyle}" />
+            <TextBlock x:Name="PointerLockHintText" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="560" />
         </Border>
     </Grid>
 </UserControl>

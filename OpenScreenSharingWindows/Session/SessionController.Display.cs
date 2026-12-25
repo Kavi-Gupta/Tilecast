@@ -42,6 +42,8 @@ public sealed partial class SessionController
     public bool UsesHighPerformance => _usesHighPerformance;
     public HighPerformanceDisplays HighPerformanceDisplays => _highPerformanceDisplays;
     public bool ShowsTwoDisplays => _usesHighPerformance && _highPerformanceDisplays == HighPerformanceDisplays.TwoVirtual;
+    private bool ShowsFixedDisplay => _usesHighPerformance && _highPerformanceDisplays == HighPerformanceDisplays.FixedVirtual;
+    public bool CanChangeResolution => WantsVirtualDisplay || ShowsFixedDisplay;
     public bool SeparatesDisplays => _separatesDisplays;
     private bool UsesFixedDisplays =>
         _usesHighPerformance &&
@@ -372,6 +374,15 @@ public sealed partial class SessionController
         _resolutionScale = clamped;
         Notify(nameof(ResolutionScale));
         RememberState();
+        if (ShowsFixedDisplay)
+        {
+            // Its size is set while connecting.
+            if (_hasConnected)
+            {
+                ReconnectNow();
+            }
+            return;
+        }
         RequestVirtualDisplay(holdingPicture: true);
     }
 

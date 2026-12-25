@@ -162,7 +162,7 @@ public static class SessionCommands
             SessionCommand.Displays => controller.UsesHighPerformance
                 ? Offers(SessionCapabilities.VirtualDisplay)
                 : controller.Displays.Count > 1,
-            SessionCommand.Resolution => controller.WantsVirtualDisplay && Offers(SessionCapabilities.VirtualDisplay),
+            SessionCommand.Resolution => (controller.UsesHighPerformance || controller.WantsVirtualDisplay) && Offers(SessionCapabilities.VirtualDisplay),
             SessionCommand.Hdr => controller.UsesHighPerformance &&
                                   Offers(SessionCapabilities.HighPerformance),
             SessionCommand.Observe => Offers(SessionCapabilities.Control) && Offers(SessionCapabilities.Observe),
@@ -180,6 +180,7 @@ public static class SessionCommands
                 SessionCommand.Audio or SessionCommand.SendAudio or SessionCommand.DebugInfo => true,
             SessionCommand.Displays or SessionCommand.Clipboard => controller.Phase is SessionPhase.Connected,
             SessionCommand.Hdr => controller.CanUseHdr,
+            SessionCommand.Resolution => controller.CanChangeResolution && controller.IsControlling,
             SessionCommand.Observe => controller.Capabilities.HasFlag(SessionCapabilities.Control),
             SessionCommand.PointerLock => controller.CanLockPointer,
             _ => controller.IsControlling,
@@ -215,6 +216,8 @@ public static class SessionCommands
     public static string TitleWithReason(this SessionCommand command, SessionController controller) =>
         command == SessionCommand.Hdr && !command.IsEnabled(controller) && controller.HdrUnavailableReason is { } reason
             ? L.Tr("{0}: {1}", command.Title(), reason)
+            : command == SessionCommand.Resolution && !controller.CanChangeResolution
+            ? L.Tr("{0}: {1}", command.Title(), L.Tr("needs “Virtual Display, Matches Window” or “Fixed Size”"))
             : command.Title(controller);
 
     public static string Title(this HighPerformanceDisplays displays) =>

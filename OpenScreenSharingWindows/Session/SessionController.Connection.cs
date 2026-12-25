@@ -207,7 +207,11 @@ public sealed partial class SessionController
         RequestVirtualDisplay();
         if (UsesFixedDisplays)
         {
-            session.SetFixedVirtualDisplays(ShowsTwoDisplays ? 2 : 1, VirtualDisplayMode.Fixed(_screenSize, session.DisplayWidthMultiple));
+            session.SetFixedVirtualDisplays(
+                ShowsTwoDisplays ? 2 : 1,
+                ShowsTwoDisplays
+                    ? VirtualDisplayMode.OneOfTwo(_screenSize, session.DisplayWidthMultiple)
+                    : VirtualDisplayMode.Fixed(_screenSize, _displayScale, _resolutionScale, session.DisplayWidthMultiple));
         }
         if (_usesHighPerformance)
         {

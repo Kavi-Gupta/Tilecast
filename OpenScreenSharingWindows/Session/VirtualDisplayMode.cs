@@ -51,9 +51,33 @@ public readonly record struct VirtualDisplayMode(int Width, int Height, int Dens
             ? Math.Max(mode.PixelWidth, mode.PixelHeight)
             : 0;
 
+    // One display with the size of the local monitor. rootshell-vnc runs 2560x1440 points at two pixels per
+    // point on macOS 27, with sizes in whole blocks of 16x8 pixels; anything larger gets one pixel per point.
+    public static VirtualDisplayMode Fixed(Size screen, double screenScale, double resolutionScale, int widthMultiple)
+    {
+        const int largestWidth = 5120;
+        const int largestHeight = 2880;
+        var mode = Matching(screen, screenScale, resolutionScale) ?? new VirtualDisplayMode(1920, 1080, 2);
+        if (Math.Max(mode.PixelWidth, mode.PixelHeight) > largestWidth || Math.Min(mode.PixelWidth, mode.PixelHeight) > largestHeight)
+        {
+            mode = mode with { Density = 1 };
+        }
+        var fit = Math.Min(
+            1.0,
+            Math.Min(
+                (double)largestWidth / Math.Max(mode.PixelWidth, mode.PixelHeight),
+                (double)largestHeight / Math.Min(mode.PixelWidth, mode.PixelHeight)));
+        mode = mode with
+        {
+            Width = (int)(mode.Width * fit) / 16 * 16,
+            Height = (int)(mode.Height * fit) / 8 * 8,
+        };
+        return mode.AlignedToWidthMultiple(widthMultiple);
+    }
+
     // Apple's viewer asks for two displays of 1920x1080 points. A Mac refuses more than 3840x2160
     // pixels for each of them, so other shapes stay inside that.
-    public static VirtualDisplayMode Fixed(Size screen, int widthMultiple)
+    public static VirtualDisplayMode OneOfTwo(Size screen, int widthMultiple)
     {
         const int width = 1920;
         const int height = 1080;

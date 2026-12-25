@@ -41,6 +41,10 @@ public sealed partial class SessionController
         }
     }
 
+    public event Action? PointerReleasedByKeys;
+
+    public void NotifyPointerReleasedByKeys() => PointerReleasedByKeys?.Invoke();
+
     public bool CanLockPointer => _mode == SessionMode.Control;
     public bool TouchesNatively => _isNativeTouchOn && _capabilities.HasFlag(SessionCapabilities.Touch) && IsControlling;
     public bool SendsGesturesToMac => _capabilities.HasFlag(SessionCapabilities.Gestures) && IsControlling;

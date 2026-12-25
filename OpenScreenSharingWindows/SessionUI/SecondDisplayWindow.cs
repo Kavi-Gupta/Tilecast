@@ -1,7 +1,9 @@
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Io.Nekohasekai.ScreenSharing.App;
 using Io.Nekohasekai.ScreenSharing.Interop;
+using Io.Nekohasekai.ScreenSharing.Model;
 using Io.Nekohasekai.ScreenSharing.Session;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -44,7 +46,8 @@ public sealed partial class SecondDisplayWindow : Window
         _owner = owner;
         _ownerHwnd = ownerHwnd;
         Controller = owner.Controller;
-        Title = L.Tr("{0} – Display 2", Controller.Title);
+        UpdateTitle();
+        Controller.PropertyChanged += OnControllerPropertyChanged;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
 
         Screen = new RemoteScreenControl();
@@ -192,6 +195,23 @@ public sealed partial class SecondDisplayWindow : Window
         AppWindow.MoveAndResize(new RectInt32(x, y, width, height));
     }
 
+    private void OnControllerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SessionController.IsPointerLocked))
+        {
+            UpdateTitle();
+        }
+    }
+
+    // The hint for a locked mouse is drawn in the first window only.
+    private void UpdateTitle()
+    {
+        var title = L.Tr("{0} – Display 2", Controller.Title);
+        Title = Controller.IsPointerLocked && KeyShortcuts.Shared.PointerRelease is { IsEmpty: false } chord
+            ? L.Tr("{0} – press {1} together and let go to free the mouse", title, chord.LocalDisplayName)
+            : title;
+    }
+
     private void OnKeyEvent(WinKeyEvent keyEvent)
     {
         if (!_isClosed)
@@ -289,6 +309,7 @@ public sealed partial class SecondDisplayWindow : Window
         {
             Controller.WindowDeactivated();
         }
+        Controller.PropertyChanged -= OnControllerPropertyChanged;
         _isClosed = true;
         IsWindowActive = false;
         WinKeyHook.Release(_keyTarget);

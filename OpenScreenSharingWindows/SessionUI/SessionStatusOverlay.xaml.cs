@@ -32,7 +32,7 @@ public sealed partial class SessionStatusOverlay : UserControl
             }
         });
         _hintTimer = DispatcherQueue.CreateTimer();
-        _hintTimer.Interval = TimeSpan.FromSeconds(3);
+        _hintTimer.Interval = TimeSpan.FromSeconds(6);
         _hintTimer.IsRepeating = false;
         _hintTimer.Tick += (_, _) => PointerLockHint.Visibility = Visibility.Collapsed;
     }
@@ -44,6 +44,7 @@ public sealed partial class SessionStatusOverlay : UserControl
         Controller = controller;
         Bindings.Update();
         controller.PropertyChanged += OnControllerPropertyChanged;
+        controller.PointerReleasedByKeys += OnPointerReleasedByKeys;
     }
 
     public void Detach()
@@ -53,6 +54,7 @@ public sealed partial class SessionStatusOverlay : UserControl
         if (Controller is { } controller)
         {
             controller.PropertyChanged -= OnControllerPropertyChanged;
+            controller.PointerReleasedByKeys -= OnPointerReleasedByKeys;
         }
         Controller = null;
     }
@@ -109,7 +111,18 @@ public sealed partial class SessionStatusOverlay : UserControl
             PointerLockHint.Visibility = Visibility.Collapsed;
             return;
         }
-        PointerLockHintText.Text = L.Tr("Press {0} to release the pointer", KeyShortcuts.Shared.PointerRelease.LocalDisplayName);
+        ShowHint(KeyShortcuts.Shared.PointerRelease is { IsEmpty: false } chord
+            ? L.Tr("Your mouse is locked to the Mac. To free it, press {0} together and let go.", chord.LocalDisplayName)
+            : L.Tr("Your mouse is locked to the Mac. To free it, switch to another window."));
+    }
+
+    private void OnPointerReleasedByKeys() =>
+        ShowHint(L.Tr("Your mouse is free. Click the Mac’s screen to lock it again, or turn off Pointer Lock in the toolbar."));
+
+    private void ShowHint(string text)
+    {
+        _hintTimer.Stop();
+        PointerLockHintText.Text = text;
         PointerLockHint.Visibility = Visibility.Visible;
         _hintTimer.Start();
     }
