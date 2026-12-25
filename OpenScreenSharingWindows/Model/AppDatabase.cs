@@ -56,6 +56,9 @@ public sealed class AppDatabase
         ("locksPointer", "INTEGER NOT NULL", computer => computer.LocksPointer),
         ("usesNativeTouch", "INTEGER NOT NULL", computer => computer.UsesNativeTouch),
         ("highPerformanceDisplays", "TEXT NOT NULL DEFAULT 'matchWindow'", computer => computer.HighPerformanceDisplays.RawValue()),
+        ("additionalLogins", "TEXT NOT NULL DEFAULT '[]'", computer => JsonSerializer.Serialize(
+            computer.AdditionalLogins.Select(StoredLogin.From).ToArray(),
+            ModelJsonContext.Default.IReadOnlyListStoredLogin)),
     ];
 
     private static readonly string Columns = string.Join(", ", ComputerColumns.Select(column => column.Name));
@@ -288,6 +291,26 @@ public sealed class AppDatabase
             command.ExecuteNonQuery();
         }
 
+        private static SavedLogin ReadLogin(Guid computerId, StoredLogin stored)
+        {
+            if (stored.Password is not { } data)
+            {
+                return new SavedLogin(stored.Username, "");
+            }
+            try
+            {
+                return new SavedLogin(stored.Username, CredentialProtection.Unprotect(data));
+            }
+            catch (Win32Exception error)
+            {
+                if (UndecryptablePasswords.Add(computerId))
+                {
+                    Trace.TraceWarning($"[storage] cannot decrypt a password of {computerId}: {error.Message}");
+                }
+                return new SavedLogin(stored.Username, "") { UndecryptableData = data };
+            }
+        }
+
         private static Computer? ReadComputer(SqliteDataReader reader)
         {
             string Text(string name) => reader.GetString(reader.GetOrdinal(name));
@@ -330,6 +353,9 @@ public sealed class AppDatabase
                     Password = password,
                     Authenticates = authenticates,
                     UndecryptablePassword = undecryptable,
+                    AdditionalLogins = (JsonSerializer.Deserialize(Text("additionalLogins"), ModelJsonContext.Default.IReadOnlyListStoredLogin) ?? [])
+                        .Select(login => ReadLogin(id, login))
+                        .ToArray(),
                     Model = Text("model"),
                     EnclosureColor = Text("enclosureColor"),
                     LastConnected = reader.IsDBNull(lastConnected) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(lastConnected)),

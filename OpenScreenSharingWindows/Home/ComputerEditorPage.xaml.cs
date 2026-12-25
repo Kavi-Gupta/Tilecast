@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using Io.Nekohasekai.ScreenSharing.App;
 using Io.Nekohasekai.ScreenSharing.Model;
@@ -26,6 +27,7 @@ public sealed partial class ComputerEditorPage : SheetPage
     private bool _authenticates;
     private string _username = "";
     private string _password = "";
+    private UndecryptablePassword? _undecryptablePassword;
     private ServerChoice _choice;
     private bool _keepsAlive;
     private bool _disablesUdp;
@@ -99,6 +101,7 @@ public sealed partial class ComputerEditorPage : SheetPage
         {
             if (SetProperty(ref _authenticates, value))
             {
+                OnPropertyChanged(nameof(ShowsLogins));
                 UpdateState();
             }
         }
@@ -121,6 +124,15 @@ public sealed partial class ComputerEditorPage : SheetPage
         get => _password;
         set => SetProperty(ref _password, value ?? "");
     }
+
+    public ObservableCollection<LoginItem> OtherLogins { get; } = [];
+
+    public string OtherLoginsHint =>
+        L.Tr("Connect uses the login above. To use another one, right-click the connection and choose Connect As.");
+
+    public bool HasOtherLogins => OtherLogins.Count > 0;
+
+    public bool ShowsLogins => IsEditing && (_authenticates || HasOtherLogins);
 
     public bool IsRdp => _choice == ServerChoice.Rdp;
 
@@ -159,6 +171,12 @@ public sealed partial class ComputerEditorPage : SheetPage
         _authenticates = computer.Authenticates;
         _username = computer.Username;
         _password = computer.Password;
+        _undecryptablePassword = computer.UndecryptablePassword;
+        OtherLogins.Clear();
+        foreach (var login in computer.AdditionalLogins)
+        {
+            OtherLogins.Add(new LoginItem(login));
+        }
         _choice = computer.RemoteProtocol == RemoteProtocol.Rdp
             ? ServerChoice.Rdp
             : computer.UsesHighPerformance ? ServerChoice.AppleVnc : ServerChoice.Vnc;
@@ -176,7 +194,7 @@ public sealed partial class ComputerEditorPage : SheetPage
 
     protected override void Reopen()
     {
-        OnPropertyChanged(nameof(EndpointsSummary));
+        OnPropertyChanged(string.Empty);
         UpdateState();
     }
 
@@ -209,6 +227,11 @@ public sealed partial class ComputerEditorPage : SheetPage
                     Authenticates = _authenticates,
                     Username = _authenticates ? TrimmedUsername : "",
                     Password = _authenticates ? _password : "",
+                    UndecryptablePassword = _undecryptablePassword,
+                    AdditionalLogins = OtherLogins
+                        .Select(item => item.Login)
+                        .Where(login => !_authenticates || login.Username != TrimmedUsername)
+                        .ToArray(),
                     RemoteProtocol = SelectedProtocol,
                     UsesHighPerformance = _choice == ServerChoice.AppleVnc,
                     KeepsAlive = _keepsAlive,
@@ -242,6 +265,51 @@ public sealed partial class ComputerEditorPage : SheetPage
             _choice == ServerChoice.AppleVnc,
             _context.Computer.TrustedFingerprint,
             credentials));
+    }
+
+    private void OnAddLoginClick(object sender, RoutedEventArgs e) => EditLogin(null);
+
+    private void OnLoginClick(object sender, ItemClickEventArgs e) => EditLogin((LoginItem)e.ClickedItem);
+
+    private void EditLogin(LoginItem? item)
+    {
+        var others = OtherLogins.Where(other => other != item).Select(other => other.Username);
+        Sheet.Push(typeof(LoginEditorPage), new LoginEditorContext(
+            item?.Login,
+            _authenticates ? [TrimmedUsername, .. others] : others.ToArray(),
+            Save: login =>
+            {
+                if (item is null)
+                {
+                    OtherLogins.Add(new LoginItem(login));
+                }
+                else
+                {
+                    OtherLogins[OtherLogins.IndexOf(item)] = new LoginItem(login);
+                }
+            },
+            MakeDefault: login =>
+            {
+                var index = OtherLogins.IndexOf(item!);
+                if (_authenticates && TrimmedUsername.Length > 0)
+                {
+                    OtherLogins[index] = new LoginItem(new SavedLogin(TrimmedUsername, _password)
+                    {
+                        UndecryptableData = _password.Length == 0 && _undecryptablePassword?.Username == TrimmedUsername
+                            ? _undecryptablePassword.Data
+                            : null,
+                    });
+                }
+                else
+                {
+                    OtherLogins.RemoveAt(index);
+                }
+                _authenticates = true;
+                _username = login.Username;
+                _password = login.Password;
+                _undecryptablePassword = login.UndecryptableData is { } data ? new UndecryptablePassword(login.Username, data) : null;
+            },
+            Delete: () => OtherLogins.Remove(item!)));
     }
 
     private void OnNameKeyDown(object sender, KeyRoutedEventArgs e)

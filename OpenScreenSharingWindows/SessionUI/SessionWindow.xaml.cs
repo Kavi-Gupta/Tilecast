@@ -75,7 +75,7 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
         InitializeComponent();
         Dialogs = new DialogQueue(RootGrid);
 
-        Title = controller.Title;
+        Title = controller.WindowTitle;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
         ConfigureTitleBar();
         RootGrid.FlowDirection = AppLanguage.FlowDirection;
@@ -630,6 +630,9 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
                     FullScreenToolbar.Dismiss();
                 }
                 UpdatePointerLockPolicy();
+                break;
+            case nameof(SessionController.WindowTitle):
+                Title = Controller.WindowTitle;
                 break;
             case nameof(SessionController.IsShowingResolution):
                 UpdatePointerLockPolicy();

@@ -44,7 +44,7 @@
                        MaxLines="1"
                        TextWrapping="NoWrap"
                        TextTrimming="CharacterEllipsis">
-                <Run Text="{x:Bind Controller.Title}" />
+                <Run Text="{x:Bind Controller.WindowTitle, Mode=OneWay}" />
                 <Run Text="{x:Bind local:SessionWindow.ObservingSuffix(Controller.Mode), Mode=OneWay}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </TextBlock>

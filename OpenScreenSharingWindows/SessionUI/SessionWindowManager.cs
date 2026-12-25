@@ -9,7 +9,9 @@ public static class SessionWindowManager
 
     public static void OpenSession(SessionRoute route)
     {
-        var existing = Windows.FirstOrDefault(w => w.Controller.ComputerId == route.ComputerId);
+        var existing = Windows.FirstOrDefault(w =>
+            w.Controller.ComputerId == route.ComputerId &&
+            (route.Username is null || w.Controller.RequestedLogin == route.Username));
         if (existing is not null)
         {
             if (!existing.Controller.Phase.IsTerminal)

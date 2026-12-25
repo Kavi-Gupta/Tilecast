@@ -202,7 +202,7 @@ public sealed partial class SecondDisplayWindow : Window
     // The hint for a locked mouse is drawn in the first window only.
     private void UpdateTitle()
     {
-        var title = L.Tr("{0} – Display 2", Controller.Title);
+        var title = L.Tr("{0} – Display 2", Controller.WindowTitle);
         Title = Controller.IsPointerLocked
             ? L.Tr("{0} – press {1} together and let go to free the mouse", title, KeyShortcuts.Shared.PointerRelease.LocalDisplayName)
             : title;

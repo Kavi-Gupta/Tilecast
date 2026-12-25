@@ -127,6 +127,8 @@ public sealed record Computer
     public string Username { get; init; } = "";
     public string Password { get; init; } = "";
     public bool Authenticates { get; init; }
+    // Username, Password and Authenticates are the default login; these are the other users.
+    public IReadOnlyList<SavedLogin> AdditionalLogins { get; init; } = [];
     public string Model { get; init; } = "";
     public string EnclosureColor { get; init; } = "";
     public DateTimeOffset? LastConnected { get; init; }
@@ -207,6 +209,60 @@ public sealed record Computer
             AdditionalEndpoints = endpoints.Skip(1).Select(endpoint => new StoredEndpoint(endpoint, Id)).ToArray(),
         };
 
+    // The default login first. Empty while no user is known.
+    public IReadOnlyList<SavedLogin> Logins =>
+        Username.Length > 0
+            ? [new SavedLogin(Username, Authenticates ? Password : ""), .. AdditionalLogins]
+            : AdditionalLogins;
+
+    // Null when the app has to ask.
+    public string? SavedPassword(string username)
+    {
+        if (username == Username)
+        {
+            return Authenticates && UndecryptablePassword is null ? Password : null;
+        }
+        return AdditionalLogins.FirstOrDefault(login => login.Username == username) is { Password.Length: > 0 } saved
+            ? saved.Password
+            : null;
+    }
+
+    // Keeps the default login when another user signs in, unless there is nothing in it to lose.
+    public Computer SignedIn(string username, PasswordUpdate update)
+    {
+        var index = AdditionalLogins.ToList().FindIndex(login => login.Username == username);
+        var keepsDefault = Username.Length > 0 && Authenticates && (Password.Length > 0 || UndecryptablePassword is not null);
+        if (username.Length > 0 && username != Username && (index >= 0 || keepsDefault))
+        {
+            var logins = AdditionalLogins.ToList();
+            switch (update)
+            {
+                case PasswordUpdate.SavePassword save when index >= 0:
+                    logins[index] = new SavedLogin(username, save.Password);
+                    break;
+                case PasswordUpdate.SavePassword save:
+                    logins.Add(new SavedLogin(username, save.Password));
+                    break;
+                case PasswordUpdate.DeletePassword when index >= 0:
+                    logins[index] = new SavedLogin(username, "");
+                    break;
+                default:
+                    return this;
+            }
+            return this with { AdditionalLogins = logins };
+        }
+
+        var computer = username.Length > 0 && username != Username
+            ? this with { Username = username, Password = "", Authenticates = false }
+            : this;
+        return update switch
+        {
+            PasswordUpdate.SavePassword save => computer with { Password = save.Password, Authenticates = true },
+            PasswordUpdate.DeletePassword => computer with { Password = "", Authenticates = false },
+            _ => computer,
+        };
+    }
+
     public string AddressDescription => Address.Description(RemoteProtocol.DefaultPort());
 
     public string DisplayName => string.IsNullOrEmpty(Name) ? AddressDescription : Name;
@@ -275,6 +331,7 @@ public sealed record Computer
                Username == other.Username &&
                Password == other.Password &&
                Authenticates == other.Authenticates &&
+               AdditionalLogins.SequenceEqual(other.AdditionalLogins) &&
                Model == other.Model &&
                EnclosureColor == other.EnclosureColor &&
                LastConnected == other.LastConnected &&

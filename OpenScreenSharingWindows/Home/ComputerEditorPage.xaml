@@ -77,6 +77,64 @@
                 </settings:SettingsGroup>
             </StackPanel>
 
+            <StackPanel Visibility="{x:Bind ShowsLogins, Mode=OneWay}">
+                <Grid Margin="0,24,0,2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        Margin="1,0,0,0"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind app:L.Tr('Other Logins')}" />
+                    <HyperlinkButton
+                        x:Name="AddLoginButton"
+                        Grid.Column="1"
+                        Padding="6,2"
+                        AutomationProperties.Name="{x:Bind app:L.Tr('Add Login')}"
+                        Click="OnAddLoginClick"
+                        Content="{x:Bind app:L.Tr('Add')}" />
+                </Grid>
+                <Border Style="{StaticResource SettingsGroupBorderStyle}" Visibility="{x:Bind HasOtherLogins, Mode=OneWay}">
+                    <ListView
+                        Padding="0,4"
+                        IsItemClickEnabled="True"
+                        ItemClick="OnLoginClick"
+                        ItemContainerStyle="{StaticResource SheetListViewItemStyle}"
+                        ItemsSource="{x:Bind OtherLogins}"
+                        SelectionMode="None">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="local:LoginItem">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        VerticalAlignment="Center"
+                                        MaxLines="1"
+                                        Style="{StaticResource BodyTextBlockStyle}"
+                                        Text="{x:Bind Username}"
+                                        TextTrimming="CharacterEllipsis"
+                                        TextWrapping="NoWrap" />
+                                    <FontIcon
+                                        FontFamily="{StaticResource FilledIconFont}"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Glyph="{x:Bind app:AppIcons.ChevronRight}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Border>
+                <TextBlock
+                    Style="{StaticResource SettingsSectionFooterTextStyle}"
+                    Text="{x:Bind OtherLoginsHint}" />
+            </StackPanel>
+
             <StackPanel Visibility="{x:Bind ShowsConnectionSection, Mode=OneWay}">
                 <TextBlock Style="{StaticResource SettingsSectionHeaderTextStyle}" Text="{x:Bind app:L.Tr('Connection')}" />
                 <settings:SettingsGroup>

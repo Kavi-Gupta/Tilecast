@@ -19,6 +19,7 @@ namespace Io.Nekohasekai.ScreenSharing.Model;
 [JsonSerializable(typeof(ComputerLayout?))]
 [JsonSerializable(typeof(CursorStyle))]
 [JsonSerializable(typeof(IReadOnlyList<StoredEndpoint>))]
+[JsonSerializable(typeof(IReadOnlyList<StoredLogin>))]
 [JsonSerializable(typeof(List<QuickInput>))]
 [JsonSerializable(typeof(Dictionary<ShortcutAction, KeyShortcut>))]
 [JsonSerializable(typeof(List<KeyMapping>))]

@@ -83,6 +83,7 @@ public sealed partial class SessionController
                 Device: _device));
             _passwordUpdate = PasswordUpdate.Keep;
         });
+        Notify(nameof(WindowTitle));
         SessionActivity.Update(this);
         SaveKeyboardSources();
     }

@@ -95,6 +95,7 @@
         <FlyoutBase.AttachedFlyout>
             <MenuFlyout x:Name="ComputerMenu">
                 <MenuFlyoutItem Click="OnConnectMenuClick" Text="{x:Bind app:L.Tr('Connect')}" />
+                <MenuFlyoutSubItem x:Name="ConnectAsMenu" Text="{x:Bind app:L.Tr('Connect As')}" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem
                     Click="OnEditMenuClick"

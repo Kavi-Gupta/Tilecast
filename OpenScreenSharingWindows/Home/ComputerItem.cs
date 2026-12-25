@@ -27,10 +27,16 @@ public sealed partial class ComputerItem : ObservableObject
 
     public string Name => _computer.DisplayName;
 
-    public string Detail =>
-        _computer.LastConnected is { } lastConnected
-            ? L.Tr("Last connected {0}", Formatting.RelativeDate(lastConnected))
-            : _computer.AddressDescription;
+    public string Detail
+    {
+        get
+        {
+            var detail = _computer.LastConnected is { } lastConnected
+                ? L.Tr("Last connected {0}", Formatting.RelativeDate(lastConnected))
+                : _computer.AddressDescription;
+            return _computer.Logins.Count > 1 ? $"{L.Tr("{0} logins", _computer.Logins.Count)} · {detail}" : detail;
+        }
+    }
 
     public DeviceAppearance Device => _computer.Device;
 

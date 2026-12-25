@@ -20,6 +20,15 @@ public sealed partial class SessionController
     public string? LoginName =>
         _credentials?.Username is { Length: > 0 } u ? u : null;
 
+    // The user this window signs in with, or an empty name while it is not known.
+    public string RequestedLogin => LoginName ?? Route.Username ?? _username;
+
+    // Names the user once the computer has more than one.
+    public string WindowTitle =>
+        RequestedLogin is { Length: > 0 } login && _store.Computer(_computerId) is { Logins.Count: > 1 }
+            ? L.Tr("{0} – {1}", Title, login)
+            : Title;
+
     public void Start()
     {
         if (_session is not null || _probeCts is not null)
@@ -44,7 +53,7 @@ public sealed partial class SessionController
 
         _networkConfiguration = stored?.NetworkConfiguration ?? new NetworkConfiguration();
         _username = Route.Username ?? stored?.Username ?? "";
-        var savedPassword = stored is not null && stored.Username == _username ? stored.Password : null;
+        var savedPassword = _store.Computer(_computerId)?.SavedPassword(_username);
         _passwordUpdate = PasswordUpdate.Keep;
         _remembersPassword = savedPassword is not null;
 
@@ -67,6 +76,7 @@ public sealed partial class SessionController
     private void ConnectWith(SessionCredentials credentials, ComputerEndpoint? resolvedEndpoint = null)
     {
         _credentials = credentials;
+        Notify(nameof(WindowTitle));
         var keepsAlive = false;
         var disablesUdp = false;
         var endpoints = ConfiguredEndpoints();

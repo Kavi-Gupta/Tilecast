@@ -4,7 +4,6 @@ namespace Io.Nekohasekai.ScreenSharing.Model;
 
 public sealed record StoredComputer(
     string Username,
-    string? Password,
     SessionMemory Memory,
     NetworkConfiguration NetworkConfiguration,
     IReadOnlyList<ComputerEndpoint> Endpoints,
@@ -88,7 +87,6 @@ public sealed class ComputerStore
         }
         return new StoredComputer(
             Username: computer.Username,
-            Password: computer.Authenticates && computer.UndecryptablePassword is null ? computer.Password : null,
             Memory: computer.Memory,
             NetworkConfiguration: computer.NetworkConfiguration,
             Endpoints: computer.Endpoints,
@@ -109,16 +107,7 @@ public sealed class ComputerStore
             var computer = (connection.ComputerId is { } id ? Find(computers, id) : null)
                            ?? Matching(computers, connection.Address, connection.RemoteProtocol, username)
                            ?? new Model.Computer(connection.Name, connection.Address, connection.RemoteProtocol).Remember(connection.Memory);
-            if (username is not null && computer.Username != username)
-            {
-                computer = computer with { Username = username, Password = "", Authenticates = false };
-            }
-            computer = connection.Password switch
-            {
-                PasswordUpdate.SavePassword save => computer with { Password = save.Password, Authenticates = true },
-                PasswordUpdate.DeletePassword => computer with { Password = "", Authenticates = false },
-                _ => computer,
-            };
+            computer = computer.SignedIn(connection.Username, connection.Password);
             computer = computer with
             {
                 LastConnected = DateTimeOffset.UtcNow,
@@ -244,6 +233,7 @@ public sealed class ComputerStore
             return candidates.FirstOrDefault();
         }
         return candidates.FirstOrDefault(computer => computer.Username == username)
+               ?? candidates.FirstOrDefault(computer => computer.AdditionalLogins.Any(login => login.Username == username))
                ?? candidates.FirstOrDefault(computer => string.IsNullOrEmpty(computer.Username));
     }
 }

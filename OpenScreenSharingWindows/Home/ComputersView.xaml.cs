@@ -297,6 +297,7 @@ public sealed partial class ComputersView : UserControl, INotifyPropertyChanged
 
         ApplySelection(item);
         _menuItem = item;
+        UpdateConnectAsMenu(item.Computer);
         if (container is not null && args.TryGetPosition(container, out var point))
         {
             ComputerMenu.ShowAt(container, new FlyoutShowOptions { Position = point });
@@ -355,6 +356,27 @@ public sealed partial class ComputersView : UserControl, INotifyPropertyChanged
 
     private void OnConnectMenuClick(object sender, RoutedEventArgs e) =>
         SessionWindowManager.OpenSession(new SessionRoute(_menuItem.Computer));
+
+    private void UpdateConnectAsMenu(Computer computer)
+    {
+        ConnectAsMenu.Items.Clear();
+        var logins = computer.Logins;
+        ConnectAsMenu.Visibility = XamlBind.VisibleIfAny(logins.Count);
+        foreach (var login in logins)
+        {
+            Add(login.Username, login.Username);
+        }
+        ConnectAsMenu.Items.Add(new MenuFlyoutSeparator());
+        Add(L.Tr("Other User…"), "");
+
+        // An empty name makes the session ask who signs in.
+        void Add(string text, string username)
+        {
+            var entry = new MenuFlyoutItem { Text = text };
+            entry.Click += (_, _) => SessionWindowManager.OpenSession(new SessionRoute(computer) with { Username = username });
+            ConnectAsMenu.Items.Add(entry);
+        }
+    }
 
     private void OnEditMenuClick(object sender, RoutedEventArgs e) => EditRequested?.Invoke(this, _menuItem.Computer);
 
