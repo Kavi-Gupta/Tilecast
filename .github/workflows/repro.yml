@@ -1,0 +1,22 @@
+name: Repro window move
+on:
+  push:
+    branches: [claude/repro-window-move]
+jobs:
+  move:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - shell: bash
+        run: gh release download nightly -R "$GITHUB_REPOSITORY" -p Tilecast.exe -D app
+      - shell: pwsh
+        run: ./repro/move.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: repro
+          path: out
+          if-no-files-found: ignore
