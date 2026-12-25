@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Io.Nekohasekai.ScreenSharing.App;
 using Io.Nekohasekai.ScreenSharing.Interop;
 using Io.Nekohasekai.ScreenSharing.Model;
 using Microsoft.UI;
@@ -88,7 +89,7 @@ internal sealed class WindowPlacementTracker(
         if (_pendingMaximize)
         {
             _pendingMaximize = false;
-            ((OverlappedPresenter)AppWindow.Presenter).Maximize();
+            window.Maximize();
         }
     }
 
@@ -149,15 +150,14 @@ internal sealed class WindowPlacementTracker(
 
     private void Track()
     {
-        switch (((OverlappedPresenter)AppWindow.Presenter).State)
+        if (window.IsMinimized())
         {
-            case OverlappedPresenterState.Restored:
-                _isMaximized = false;
-                _restoredBounds = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
-                break;
-            case OverlappedPresenterState.Maximized:
-                _isMaximized = true;
-                break;
+            return;
+        }
+        _isMaximized = window.IsMaximized();
+        if (!_isMaximized)
+        {
+            _restoredBounds = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
         }
     }
 }

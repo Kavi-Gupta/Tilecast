@@ -182,7 +182,7 @@ public sealed partial class MainWindow : Window, INotifyPropertyChanged
         var watching = !_isClosed &&
                        IsConnectionsSelected &&
                        AppWindow.IsVisible &&
-                       AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+                       !this.IsMinimized();
         if (_isWatchingConnections == watching)
         {
             return;

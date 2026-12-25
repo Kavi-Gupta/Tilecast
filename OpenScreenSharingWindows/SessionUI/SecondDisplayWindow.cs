@@ -86,8 +86,7 @@ public sealed partial class SecondDisplayWindow : Window
 
     internal bool IsMinimized { get; private set; }
 
-    private bool IsMaximized =>
-        AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
+    private bool IsMaximized => WindowExtensions.IsMaximized(this);
 
     // Fills a monitor that the first window does not use; with a single monitor this window stays as it is.
     internal void SetFullScreen(bool fullScreen)
@@ -110,10 +109,7 @@ public sealed partial class SecondDisplayWindow : Window
             {
                 return;
             }
-            if (AppWindow.Presenter is OverlappedPresenter { State: not OverlappedPresenterState.Restored } overlapped)
-            {
-                overlapped.Restore();
-            }
+            this.RestoreSize();
             var bounds = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
             _boundsBeforeFullScreen = bounds;
             AppWindow.Move(new PointInt32(monitor.WorkArea.X, monitor.WorkArea.Y));

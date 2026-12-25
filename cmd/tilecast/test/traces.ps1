@@ -52,6 +52,25 @@ function Close($launcher) {
     [void](WaitFor 'the launcher to end' { $launcher.HasExited })
     if ($launcher.ExitCode -ne 0) { Fail "the launcher ended with $($launcher.ExitCode)" }
 }
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public struct WindowRect { public int Left, Top, Right, Bottom; }
+public static class TestWindow {
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out WindowRect rect);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+}
+'@
+function Handle { (App).MainWindowHandle }
+function Position { $rect = [WindowRect]::new(); [void][TestWindow]::GetWindowRect((Handle), [ref]$rect); "$($rect.Left),$($rect.Top)" }
+function Move($x, $y) {
+    # No size, no order, no activation.
+    [void][TestWindow]::SetWindowPos((Handle), [IntPtr]::Zero, $x, $y, 0, 0, 0x15)
+    Start-Sleep -Milliseconds 300
+    if (-not (App)) { Fail "moving the window to $x,$y ended the app" }
+}
 function Marker($name) { Join-Path (Folder).FullName "data\$name" }
 
 $before = Snapshot
@@ -66,6 +85,10 @@ if ($Screenshot) {
     $bitmap.Save($Screenshot, [Drawing.Imaging.ImageFormat]::Jpeg)
 }
 Pass 'the app opens'
+foreach ($step in 1..10) { Move ($step * 8) ($step * 4) }
+Move 90 50
+$moved = Position
+Pass "the window moves to $moved"
 Set-Content (Marker first.txt) 'first'
 $second = Start-Process $exe -PassThru
 [void](WaitFor 'a second launch to end' { $second.HasExited })
@@ -79,6 +102,8 @@ Pass 'closing removes the temporary folder and saves the settings'
 $launcher = Open
 if (-not (Test-Path (Marker first.txt))) { Fail 'the settings were not restored' }
 Pass 'the settings come back'
+if ((Position) -ne $moved) { Fail "the window came back at $(Position), not at $moved" }
+Pass 'the window comes back where it was'
 Set-Content (Marker second.txt) 'second'
 Stop-Process -Id $launcher.Id -Force
 [void](WaitFor 'the app to end with its launcher' { -not (App) })
@@ -89,8 +114,12 @@ Pass 'an interrupted run is recovered'
 $package = Join-Path $home2 'download.exe'
 Copy-Item $Source $package
 [IO.File]::WriteAllText((Join-Path (Folder).FullName 'launcher.update'), $package)
+[void][TestWindow]::ShowWindow((Handle), 3)
+Start-Sleep 1
 Close $launcher
 [void](WaitWindow)
+[void](WaitFor 'the window to come back maximized' { [TestWindow]::IsZoomed((Handle)) } 15)
+Pass 'a maximized window comes back maximized'
 if (Test-Path "$exe.old") { Fail 'the previous version was left behind' }
 if (-not (Test-Path (Marker second.txt))) { Fail 'the update lost the settings' }
 Pass 'an update replaces the file and keeps the settings'

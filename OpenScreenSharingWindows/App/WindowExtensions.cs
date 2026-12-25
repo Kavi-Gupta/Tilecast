@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Io.Nekohasekai.ScreenSharing.Interop;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using WinRT.Interop;
 
@@ -11,6 +12,25 @@ public static unsafe class WindowExtensions
     private const nuint MinimumSizeSubclassId = 0x4F53_4D4Eu;
 
     public static double DpiScale(this Window window) => Win32.GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
+
+    // These ask Windows itself. Casting AppWindow.Presenter to OverlappedPresenter fails in the
+    // ahead-of-time compiled app, and an exception inside AppWindow.Changed ends the process.
+    public static bool IsMinimized(this Window window) => Win32.IsIconic(WindowNative.GetWindowHandle(window));
+
+    public static bool IsMaximized(this Window window) =>
+        window.AppWindow.Presenter.Kind == AppWindowPresenterKind.Overlapped &&
+        Win32.IsZoomed(WindowNative.GetWindowHandle(window));
+
+    public static void Maximize(this Window window) =>
+        _ = Win32.ShowWindow(WindowNative.GetWindowHandle(window), Win32.SwShowMaximized);
+
+    public static void RestoreSize(this Window window)
+    {
+        if (window.IsMinimized() || window.IsMaximized())
+        {
+            _ = Win32.ShowWindow(WindowNative.GetWindowHandle(window), Win32.SwRestore);
+        }
+    }
 
     public static void BringToFront(this Window window)
     {
