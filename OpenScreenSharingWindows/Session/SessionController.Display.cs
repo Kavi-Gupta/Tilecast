@@ -35,12 +35,14 @@ public sealed partial class SessionController
     private bool _awaitsVirtualDisplay;
     private bool _awaitsResolutionChange;
     private bool _hasPicture;
+    private bool _separatesDisplays = AppSettings.Shared.SeparatesDisplays;
 
     public IReadOnlyList<RemoteDisplay> Displays => _displays;
     public DisplaySelection DisplaySelection => _displaySelection;
     public bool UsesHighPerformance => _usesHighPerformance;
     public HighPerformanceDisplays HighPerformanceDisplays => _highPerformanceDisplays;
     public bool ShowsTwoDisplays => _usesHighPerformance && _highPerformanceDisplays == HighPerformanceDisplays.TwoVirtual;
+    public bool SeparatesDisplays => _separatesDisplays;
     private bool UsesFixedDisplays =>
         _usesHighPerformance &&
         _highPerformanceDisplays is HighPerformanceDisplays.FixedVirtual or HighPerformanceDisplays.TwoVirtual;
@@ -137,6 +139,20 @@ public sealed partial class SessionController
         {
             ReconnectNow();
         }
+    }
+
+    public void SetSeparatesDisplays(bool separates, bool remembers)
+    {
+        if (remembers)
+        {
+            AppSettings.Shared.SeparatesDisplays = separates;
+        }
+        if (separates == _separatesDisplays)
+        {
+            return;
+        }
+        _separatesDisplays = separates;
+        Notify(nameof(SeparatesDisplays));
     }
 
     private void NotifyHighPerformanceDisplays()
@@ -238,6 +254,7 @@ public sealed partial class SessionController
             Pipeline.SetCursorPosition(_pointerPosition, _remotePointerVisible);
         }
         _screen?.ImageSizeDidChange();
+        _secondScreen?.ImageSizeDidChange();
     }
 
     internal void HandleDisplaysChanged(IReadOnlyList<RemoteDisplay> displays, DisplaySelection selection)
@@ -430,5 +447,9 @@ public sealed partial class SessionController
         }
     }
 
-    public void SetScale(ScaleMode scale) => _screen?.ApplyScale(scale);
+    public void SetScale(ScaleMode scale)
+    {
+        _screen?.ApplyScale(scale);
+        _secondScreen?.ApplyScale(scale);
+    }
 }

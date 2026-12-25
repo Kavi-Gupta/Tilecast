@@ -76,6 +76,7 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
     private Func<bool> _canCaptureInput = static () => false;
     private Func<bool> _isWindowMaximized = static () => false;
 
+    private int? _part;
     private bool _inLiveResize;
     private bool _disposed;
 
@@ -124,6 +125,28 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
 
     internal Size ViewSize => new(ActualWidth, ActualHeight);
 
+    // The one of two displays that this window shows, or null for the whole picture.
+    internal int? Part => _part;
+
+    internal bool IsSecond => _part == 1;
+
+    // The window with the other display.
+    internal RemoteScreenControl? Sibling { get; set; }
+
+    // What this window shows, in pixels of the whole picture.
+    internal Rect Area
+    {
+        get
+        {
+            if (_part is { } part && _controller.Pipeline.PartArea(part) is { Width: > 0, Height: > 0 } area)
+            {
+                return new Rect(area.X, area.Y, area.Width, area.Height);
+            }
+            var size = _controller.ImageSize;
+            return size is { Width: > 0, Height: > 0 } ? new Rect(0, 0, size.Width, size.Height) : new Rect(0, 0, 16, 10);
+        }
+    }
+
     internal double DisplayScale => FitScale(ViewSize) * _zoom;
 
     internal Rect ImageRect
@@ -166,8 +189,14 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
         }
     }
 
-    private Size EffectiveImageSize =>
-        _controller.ImageSize is { Width: > 0, Height: > 0 } size ? size : new Size(16, 10);
+    private Size EffectiveImageSize
+    {
+        get
+        {
+            var area = Area;
+            return new Size(area.Width, area.Height);
+        }
+    }
 
     private double ActualSizeZoom => 1.0 / BackingScale / FitScale(ViewSize);
 
@@ -198,20 +227,29 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
         nint hwnd,
         Func<bool> isWindowActive,
         Func<bool> canCaptureInput,
-        Func<bool> isWindowMaximized)
+        Func<bool> isWindowMaximized,
+        int? part = null)
     {
+        _part = part;
         _controller = controller;
         _hwnd = hwnd;
         _isWindowActive = isWindowActive;
         _canCaptureInput = canCaptureInput;
         _isWindowMaximized = isWindowMaximized;
-        _keepsRememberedSize = controller.RememberedWindowSize is not null;
+        _keepsRememberedSize = !IsSecond && controller.RememberedWindowSize is not null;
         AutomationProperties.SetName(this, L.Tr("Screen of {0}", controller.Title));
 
         _screenDrag = new ScreenDrag(controller);
         _screenDrop = new ScreenDrop(this, controller, _screenDrag);
         _presenter = new ScreenPresenter(this, controller, SwapChain);
-        controller.AttachScreen(this);
+        if (IsSecond)
+        {
+            controller.AttachSecondScreen(this);
+        }
+        else
+        {
+            controller.AttachScreen(this);
+        }
 
         var visual = ElementCompositionPreview.GetElementVisual(this);
         _tracker = InteractionTracker.CreateWithOwner(visual.Compositor, this);
@@ -244,7 +282,14 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
         SetPointerLocked(false);
         CancelAllTouches();
 
-        _controller.AttachScreen(null);
+        if (IsSecond)
+        {
+            _controller.AttachSecondScreen(null);
+        }
+        else
+        {
+            _controller.AttachScreen(null);
+        }
         _controller.PropertyChanged -= OnControllerPropertyChanged;
         AppSettings.Shared.PropertyChanged -= OnSettingsPropertyChanged;
         CursorThemeStore.Shared.PropertyChanged -= OnCursorThemesChanged;
@@ -258,6 +303,18 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
         _remoteCursor = null;
 
         _presenter.Dispose();
+    }
+
+    // Moves the first window between the whole picture and the first display.
+    internal void SetPart(int? part)
+    {
+        if (_part == part || _disposed)
+        {
+            return;
+        }
+        _part = part;
+        ImageSizeDidChange();
+        _presenter.SetNeedsRender();
     }
 
     public void FocusInput()
@@ -401,10 +458,10 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
                 break;
 
             case ScaleMode.ActualSize:
-                var anchor = _controller.PointerPosition;
+                var anchor = LocalPoint(_controller.PointerPosition);
                 _zoom = ActualSizeZoom;
                 _viewportCenter = null;
-                var centered = ImagePoint(new Point(ActualWidth * 0.5, ActualHeight * 0.5));
+                var centered = LocalPoint(ImagePoint(new Point(ActualWidth * 0.5, ActualHeight * 0.5)));
                 var displayScale = DisplayScale;
                 var image = EffectiveImageSize;
                 _viewportCenter = new Point(
@@ -422,7 +479,40 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
     {
         var rect = ImageRect;
         var scale = DisplayScale;
-        return new Point((viewPoint.X - rect.X) / scale, (viewPoint.Y - rect.Y) / scale);
+        var area = Area;
+        return new Point(area.X + ((viewPoint.X - rect.X) / scale), area.Y + ((viewPoint.Y - rect.Y) / scale));
+    }
+
+    private Point LocalPoint(Point imagePoint)
+    {
+        var area = Area;
+        return new Point(imagePoint.X - area.X, imagePoint.Y - area.Y);
+    }
+
+    // The margin around the picture must not reach into the display of the other window.
+    private Point PointerPoint(Point viewPoint)
+    {
+        var point = ImagePoint(viewPoint);
+        if (_part is null || _clickedButtons != PointerButtons.None)
+        {
+            return point;
+        }
+        var area = Area;
+        return new Point(
+            Math.Clamp(point.X, area.X, area.X + area.Width - 1),
+            Math.Clamp(point.Y, area.Y, area.Y + area.Height - 1));
+    }
+
+    private Point? ImagePointUnder(NativePoint screenPoint)
+    {
+        if (_disposed || Win32.IsIconic(_hwnd) || ScreenBounds() is not { } bounds ||
+            screenPoint.X < bounds.Left || screenPoint.X >= bounds.Right ||
+            screenPoint.Y < bounds.Top || screenPoint.Y >= bounds.Bottom)
+        {
+            return null;
+        }
+        var scale = BackingScale;
+        return ImagePoint(new Point((screenPoint.X - bounds.Left) / scale, (screenPoint.Y - bounds.Top) / scale));
     }
 
     public bool TryApplyWin32Cursor()
@@ -684,7 +774,7 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
 
     private void ReportDisplayArea()
     {
-        if (ActualWidth <= 0 || ActualHeight <= 0)
+        if (IsSecond || ActualWidth <= 0 || ActualHeight <= 0)
         {
             return;
         }
@@ -707,13 +797,12 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
 
     private void ShapeWindowToAspect()
     {
-        var size = _controller.ImageSize;
-        if (size.Width <= 0 ||
-            size.Height <= 0 ||
+        var size = EffectiveImageSize;
+        if (_controller.ImageSize is not { Width: > 0, Height: > 0 } ||
             size == _shapedImageSize ||
             _controller.ScaleMode != ScaleMode.Fit ||
             _controller.PictureMatchesWindow ||
-            _controller.IsFullScreen ||
+            (!IsSecond && _controller.IsFullScreen) ||
             _isWindowMaximized() ||
             _inLiveResize ||
             ActualWidth <= 0 ||
@@ -748,7 +837,8 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
     {
         var rect = ImageRect;
         var scale = DisplayScale;
-        return new Point(rect.X + (imagePoint.X * scale), rect.Y + (imagePoint.Y * scale));
+        var local = LocalPoint(imagePoint);
+        return new Point(rect.X + (local.X * scale), rect.Y + (local.Y * scale));
     }
 
     private Point ImageDelta(Point viewDelta)
@@ -793,7 +883,7 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
 
     private void ShiftViewport(Point viewDelta)
     {
-        var center = ImagePoint(new Point(ActualWidth * 0.5, ActualHeight * 0.5));
+        var center = LocalPoint(ImagePoint(new Point(ActualWidth * 0.5, ActualHeight * 0.5)));
         var delta = ImageDelta(viewDelta);
         _viewportCenter = new Point(center.X + delta.X, center.Y + delta.Y);
         ClampCenter();
@@ -816,7 +906,8 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
     {
         _zoom = Math.Clamp(zoom, MinimumZoom, MaximumZoom);
         var delta = ImageDelta(new Point((ActualWidth * 0.5) - viewAnchor.X, (ActualHeight * 0.5) - viewAnchor.Y));
-        _viewportCenter = new Point(imageAnchor.X + delta.X, imageAnchor.Y + delta.Y);
+        var anchor = LocalPoint(imageAnchor);
+        _viewportCenter = new Point(anchor.X + delta.X, anchor.Y + delta.Y);
         ClampCenter();
 
         _controller.ScaleMode = Math.Abs(_zoom - 1.0) < 0.01
@@ -827,7 +918,7 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
 
     private void KeepPointerVisible()
     {
-        if (_zoom <= 1.01 || ActualWidth <= 0 || ActualHeight <= 0)
+        if (_zoom <= 1.01 || ActualWidth <= 0 || ActualHeight <= 0 || (_part is not null && !Area.Contains(_controller.PointerPosition)))
         {
             return;
         }
@@ -1003,6 +1094,16 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
         }
         _systemPointerLocation = location;
 
+        if (_clickedButtons != PointerButtons.None &&
+            Sibling is { } sibling &&
+            !new Rect(0, 0, ActualWidth, ActualHeight).Contains(location) &&
+            sibling.ImagePointUnder(ScreenPoint(location)) is { } across)
+        {
+            _controller.MovePointer(across);
+            e.Handled = true;
+            return;
+        }
+
         if (_clickedButtons == PointerButtons.Primary &&
             !new Rect(0, 0, ActualWidth, ActualHeight).Contains(location) &&
             _controller.TakeRemoteDrag() is { } offer)
@@ -1038,7 +1139,7 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
 
         if (_clickedButtons != PointerButtons.None || InflateRect(ImageRect, PointerMargin).Contains(location))
         {
-            _controller.MovePointer(ImagePoint(location));
+            _controller.MovePointer(PointerPoint(location));
         }
         else
         {
@@ -1067,7 +1168,7 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
             if (!new Rect(0, 0, ActualWidth, ActualHeight).Contains(location) &&
                 (activeRect.Contains(previous) || activeRect.Contains(location)))
             {
-                _controller.MovePointer(ImagePoint(location));
+                _controller.MovePointer(PointerPoint(location));
                 movedPointer = true;
             }
         }
@@ -1232,7 +1333,7 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
             {
                 return;
             }
-            _controller.MovePointer(ImagePoint(location));
+            _controller.MovePointer(PointerPoint(location));
         }
         _clickedButtons |= button;
         _controller.Press(button, clickCount);
@@ -1449,7 +1550,7 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
                 return;
             }
             var id = ++_lastTouchId;
-            var imageLocation = ImagePoint(location);
+            var imageLocation = PointerPoint(location);
             _touchContacts[pointerId] = (id, imageLocation);
             CapturePointer(e.Pointer);
             _controller.StopScrollMomentum();
@@ -1481,7 +1582,7 @@ public sealed unsafe partial class RemoteScreenControl : UserControl, IInteracti
             }
             else if (InflateRect(ImageRect, PointerMargin).Contains(location))
             {
-                _controller.MovePointer(ImagePoint(location));
+                _controller.MovePointer(PointerPoint(location));
                 _clickedButtons = PointerButtons.Primary;
                 _controller.Press(PointerButtons.Primary, ClickCount(PointerButtons.Primary, point));
             }

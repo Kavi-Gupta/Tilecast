@@ -129,6 +129,16 @@ public sealed class DisplayPipeline : IDisposable
         }
     }
 
+    // Where one of two displays lies in the picture that is shown now.
+    public PixelRect? PartArea(int part)
+    {
+        lock (_lock)
+        {
+            ScreenPart[] parts = HasPictureLocked ? (_isVideo ? _parts : []) : _held?.Image.Parts ?? [];
+            return part < parts.Length ? parts[part].Area : null;
+        }
+    }
+
     public ShownPicture CurrentPicture
     {
         get

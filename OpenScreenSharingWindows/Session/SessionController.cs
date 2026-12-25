@@ -20,6 +20,7 @@ public sealed partial class SessionController : INotifyPropertyChanged
     private AlertState? _alert;
     private bool _isClosing;
     private RemoteScreenControl? _screen;
+    private RemoteScreenControl? _secondScreen;
     private ID3D11Device? _d3d11Device;
     private LibsharingSession? _session;
     private SessionEventSink? _sink;
@@ -127,10 +128,22 @@ public sealed partial class SessionController : INotifyPropertyChanged
 
     public void AttachScreen(RemoteScreenControl? screen) => _screen = screen;
 
+    public void AttachSecondScreen(RemoteScreenControl? screen) => _secondScreen = screen;
+
+    public ID3D11Device? D3D11Device => _d3d11Device;
+
+    public event Action? D3D11DeviceChanged;
+
+    // The first window takes the pictures from the pipeline and tells the second one of each.
+    public event Action? PictureConsumed;
+
+    public void NotifyPictureConsumed() => PictureConsumed?.Invoke();
+
     public void SetD3D11Device(ID3D11Device device)
     {
         _d3d11Device = device;
         _sink?.SetD3D11Device(device);
+        D3D11DeviceChanged?.Invoke();
     }
 
     public void WindowDeactivated()

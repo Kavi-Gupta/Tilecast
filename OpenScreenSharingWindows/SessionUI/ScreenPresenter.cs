@@ -20,12 +20,22 @@ internal sealed class ScreenPresenter : IDisposable
     private int _idleFrames;
     private bool _isOccluded;
     private bool _disposed;
+    private readonly bool _follows;
+    private bool _hasNewPicture = true;
 
     public ScreenPresenter(RemoteScreenControl screen, SessionController controller, SwapChainPanel panel)
     {
         _screen = screen;
         _controller = controller;
         _panel = panel;
+        _follows = screen.IsSecond;
+        if (_follows)
+        {
+            CreateFollowingRenderer();
+            controller.D3D11DeviceChanged += OnDeviceChanged;
+            controller.PictureConsumed += OnPictureConsumed;
+            return;
+        }
         try
         {
             Renderer = new ScreenRenderer(
@@ -40,7 +50,57 @@ internal sealed class ScreenPresenter : IDisposable
         controller.Pipeline.SetWakeHandler(() => UiDispatcher.Post(OnPipelineWoke));
     }
 
-    public ScreenRenderer? Renderer { get; }
+    public ScreenRenderer? Renderer { get; private set; }
+
+    // A failure here must not end the session: the first window finds a lost device as well, and replaces it.
+    private void CreateFollowingRenderer()
+    {
+        Renderer?.Dispose();
+        Renderer = null;
+        if (_controller.D3D11Device is not { } device)
+        {
+            return;
+        }
+        try
+        {
+            Renderer = new ScreenRenderer(static _ => { }, static _ => { }, device);
+            Renderer.AttachSwapChainPanel(_panel);
+        }
+        catch (Exception ex)
+        {
+            LibsharingLog.Error($"Failed to draw the second display: {ex.Message}");
+        }
+    }
+
+    private void OnDeviceChanged() =>
+        UiDispatcher.Post(() =>
+        {
+            if (!_disposed)
+            {
+                CreateFollowingRenderer();
+                SetNeedsRender();
+            }
+        });
+
+    private void OnPictureConsumed()
+    {
+        _hasNewPicture = true;
+        OnPipelineWoke();
+    }
+
+    private DisplayPipeline.Snapshot? Consume()
+    {
+        if (_follows)
+        {
+            if (!_hasNewPicture)
+            {
+                return null;
+            }
+            _hasNewPicture = false;
+            return _controller.Pipeline.GetSnapshot();
+        }
+        return _controller.Pipeline.Consume(MonotonicClock.Now);
+    }
 
     public void Dispose()
     {
@@ -50,7 +110,15 @@ internal sealed class ScreenPresenter : IDisposable
         }
         _disposed = true;
         Pause();
-        _controller.Pipeline.SetWakeHandler(null);
+        if (_follows)
+        {
+            _controller.D3D11DeviceChanged -= OnDeviceChanged;
+            _controller.PictureConsumed -= OnPictureConsumed;
+        }
+        else
+        {
+            _controller.Pipeline.SetWakeHandler(null);
+        }
         SetLastSnapshot(null);
         Renderer?.AttachSwapChainPanel(null);
         Renderer?.Dispose();
@@ -105,17 +173,26 @@ internal sealed class ScreenPresenter : IDisposable
             return;
         }
         Wake();
-        if (_controller.Pipeline.IsSchedulingPresentation || _renderedThisFrame)
+        if ((!_follows && _controller.Pipeline.IsSchedulingPresentation) || _renderedThisFrame)
         {
             return;
         }
-        if (_controller.Pipeline.Consume(MonotonicClock.Now) is not { } consumed)
+        if (Consume() is not { } consumed)
         {
             return;
         }
         SetLastSnapshot(consumed);
         _renderedThisFrame = true;
         _needsRender = !RenderCurrentSnapshot();
+        NotifyFollower();
+    }
+
+    private void NotifyFollower()
+    {
+        if (!_follows)
+        {
+            _controller.NotifyPictureConsumed();
+        }
     }
 
     private void OnCompositionRendering(object? sender, object e)
@@ -127,9 +204,11 @@ internal sealed class ScreenPresenter : IDisposable
             return;
         }
 
-        if (_controller.Pipeline.Consume(MonotonicClock.Now) is { } consumed)
+        var hasNew = false;
+        if (Consume() is { } consumed)
         {
             SetLastSnapshot(consumed);
+            hasNew = true;
         }
         else if (!_needsRender)
         {
@@ -144,6 +223,10 @@ internal sealed class ScreenPresenter : IDisposable
         _idleFrames = 0;
         _renderedThisFrame = true;
         _needsRender = !RenderCurrentSnapshot();
+        if (hasNew)
+        {
+            NotifyFollower();
+        }
     }
 
     private void SetLastSnapshot(DisplayPipeline.Snapshot? next)
@@ -176,8 +259,14 @@ internal sealed class ScreenPresenter : IDisposable
             return false;
         }
 
-        var imageRect = _screen.ImageRect;
         var scale = _screen.DisplayScale;
+        var area = _screen.Area;
+        var areaRect = _screen.ImageRect;
+        var imageRect = new Rect(
+            areaRect.X - (area.X * scale),
+            areaRect.Y - (area.Y * scale),
+            snapshot.Width * scale,
+            snapshot.Height * scale);
         var resolutionScale = _controller.PictureMatchesWindow ? _controller.ResolutionScale : 1.0;
         var cursorScale = Math.Max(
             scale * _controller.Info.FramebufferPixelsPerCursorPixel,
@@ -187,6 +276,7 @@ internal sealed class ScreenPresenter : IDisposable
         Rect? cursorRect = null;
         if (_screen.DrawnCursor(snapshot.Cursor, snapshot.CursorVisible, cursorScale) is { } drawn &&
             snapshot.CursorVisible &&
+            (_screen.Part is null || area.Contains(snapshot.CursorPosition)) &&
             _controller.Phase is SessionPhase.Connected)
         {
             cursor = drawn;
@@ -210,13 +300,14 @@ internal sealed class ScreenPresenter : IDisposable
             PixelsPerCursorPixel: (float)(cursorScale * _panel.CompositionScaleX),
             Cursor: cursor,
             CursorRect: cursorRect,
-            AllowsHdr: _controller.HdrEnabled && _controller.CanUseHdr);
+            AllowsHdr: _controller.HdrEnabled && _controller.CanUseHdr,
+            Part: _screen.Part);
 
         return renderer.Render(
             frame,
             presented: time =>
             {
-                if (generation is int picture && run is int activeRun && pipeline.IsCurrentPresentation(epoch))
+                if (!_follows && generation is int picture && run is int activeRun && pipeline.IsCurrentPresentation(epoch))
                 {
                     UiDispatcher.Post(() =>
                     {

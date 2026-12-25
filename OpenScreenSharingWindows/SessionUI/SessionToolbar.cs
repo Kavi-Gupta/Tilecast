@@ -150,6 +150,17 @@ internal static class SessionCommandMenus
                 choice.Click += (_, _) => controller.SetHighPerformanceDisplays(displays);
                 items.Add(choice);
             }
+            if (controller.ShowsTwoDisplays)
+            {
+                var separates = new ToggleMenuFlyoutItem
+                {
+                    Text = L.Tr("Separate Window for Each Display"),
+                    IsChecked = controller.SeparatesDisplays,
+                };
+                separates.Click += (_, _) => controller.SetSeparatesDisplays(!controller.SeparatesDisplays, remembers: true);
+                items.Add(new MenuFlyoutSeparator());
+                items.Add(separates);
+            }
             return;
         }
         foreach (var display in controller.Displays)

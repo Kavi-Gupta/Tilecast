@@ -59,12 +59,14 @@ public sealed class AppSettings : INotifyPropertyChanged
     public static AppSettings Shared { get; } = new();
 
     private const string ShowsDebugInfoKey = "showsDebugInfo";
+    private const string SeparatesDisplaysKey = "separatesDisplays";
     private const string CursorStyleKey = "cursorStyle";
     private const string ComputerLayoutKey = "computerLayout";
     private const string ComputerOrderKey = "computerOrder";
     private const string FloatingToolbarAnchorKey = "floatingToolbarAnchor";
 
     private bool _showsDebugInfo;
+    private bool _separatesDisplays;
     private CursorStyle _cursorStyle;
     private ComputerLayout _computerLayout;
     private IReadOnlyList<Guid> _computerOrder;
@@ -77,6 +79,7 @@ public sealed class AppSettings : INotifyPropertyChanged
         var store = PreferenceStore.Shared;
         var json = ModelJsonContext.Default;
         _showsDebugInfo = store.Value(ShowsDebugInfoKey, json.NullableBoolean) ?? false;
+        _separatesDisplays = store.Value(SeparatesDisplaysKey, json.NullableBoolean) ?? true;
         _cursorStyle = store.Value(CursorStyleKey, json.CursorStyle) ?? CursorStyle.System;
         _computerLayout = store.Value(ComputerLayoutKey, json.NullableComputerLayout) ?? ComputerLayout.Grid;
         _computerOrder = store.Value(ComputerOrderKey, json.ListGuid) ?? [];
@@ -87,6 +90,13 @@ public sealed class AppSettings : INotifyPropertyChanged
     {
         get => _showsDebugInfo;
         set => SetPersisted(ref _showsDebugInfo, value, ShowsDebugInfoKey, ModelJsonContext.Default.Boolean);
+    }
+
+    // Each of two displays gets a window of its own.
+    public bool SeparatesDisplays
+    {
+        get => _separatesDisplays;
+        set => SetPersisted(ref _separatesDisplays, value, SeparatesDisplaysKey, ModelJsonContext.Default.Boolean);
     }
 
     public CursorStyle CursorStyle

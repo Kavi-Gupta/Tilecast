@@ -57,6 +57,7 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
     private bool _isWindowActive;
     private bool _isMinimized;
     private bool _isClosed;
+    private SecondDisplayWindow? _secondWindow;
     private bool _capturesKeyboard;
 
     private RectInt32? _boundsBeforeFullScreen;
@@ -150,7 +151,7 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
         {
             return;
         }
-        MarkFullscreenWindow(false);
+        MarkFullscreenWindow(_hwnd, false);
         AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
         ConfigureTitleBar();
         if (_boundsBeforeFullScreen is { } bounds)
@@ -188,12 +189,14 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
         AppTheme.ApplyCaptionButtonColors(AppWindow.TitleBar, RootGrid.ActualTheme);
     }
 
-    private void AssertFullScreenOverTaskbar()
+    private void AssertFullScreenOverTaskbar() => AssertFullScreenOverTaskbar(_hwnd);
+
+    internal static void AssertFullScreenOverTaskbar(nint hwnd)
     {
         // The shell's full-screen detection skips windows carrying the undocumented NonRudeHWND property,
         // which leaves the taskbar above the window.
-        Win32.RemovePropW(_hwnd, "NonRudeHWND");
-        MarkFullscreenWindow(true);
+        Win32.RemovePropW(hwnd, "NonRudeHWND");
+        MarkFullscreenWindow(hwnd, true);
     }
 
     private void AlignToMonitor()
@@ -210,7 +213,7 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
     private RectInt32 FullScreenBounds()
     {
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).OuterBounds;
-        if (!Controller.ShowsTwoDisplays)
+        if (!Controller.ShowsTwoDisplays || _secondWindow is not null)
         {
             return area;
         }
@@ -230,7 +233,7 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
         return area;
     }
 
-    private void MarkFullscreenWindow(bool fullScreen)
+    internal static void MarkFullscreenWindow(nint hwnd, bool fullScreen)
     {
         try
         {
@@ -248,12 +251,82 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
                 }
                 _taskbarList = taskbarList;
             }
-            _taskbarList.MarkFullscreenWindow(_hwnd, fullScreen);
+            _taskbarList.MarkFullscreenWindow(hwnd, fullScreen);
         }
         catch (COMException)
         {
         }
     }
+
+    // Two displays get a window each once both videos have arrived.
+    private void UpdateSecondWindow()
+    {
+        var wanted = !_isClosed &&
+                     Controller.ShowsTwoDisplays &&
+                     Controller.SeparatesDisplays &&
+                     !Controller.IsClosing &&
+                     !Controller.Phase.IsTerminal &&
+                     (_secondWindow is not null || Controller.Pipeline.PartArea(1) is not null);
+        if (wanted == _secondWindow is not null)
+        {
+            return;
+        }
+        if (!wanted)
+        {
+            var closing = _secondWindow!;
+            ForgetSecondWindow();
+            closing.Close();
+            return;
+        }
+        var window = new SecondDisplayWindow(this, _hwnd);
+        _secondWindow = window;
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_secondWindow, window))
+            {
+                // Closed by the user: both displays go back into this window, for this session.
+                ForgetSecondWindow();
+                Controller.SetSeparatesDisplays(false, remembers: false);
+            }
+        };
+        Screen.Sibling = window.Screen;
+        window.Screen.Sibling = Screen;
+        Screen.SetPart(0);
+        window.Activate();
+        window.SetFullScreen(Controller.IsFullScreen);
+        if (Controller.IsFullScreen)
+        {
+            AlignToMonitor();
+        }
+        UpdatePointerLockPolicy();
+        Activate();
+    }
+
+    private void ForgetSecondWindow()
+    {
+        _secondWindow = null;
+        if (_isClosed)
+        {
+            return;
+        }
+        Screen.Sibling = null;
+        Screen.SetPart(null);
+        UpdateVisibility();
+        if (Controller.IsFullScreen)
+        {
+            AlignToMonitor();
+        }
+    }
+
+    // This window takes the pictures for both, so it goes on while the other one is visible.
+    internal void UpdateVisibility()
+    {
+        var visible = !_isMinimized || _secondWindow is { IsMinimized: false };
+        Screen.SetOccluded(!visible);
+        Controller.SetScreenVisible(visible);
+    }
+
+    internal bool AcceptsInput => !_isClosed && !Dialogs.IsOpen && !KeyShortcuts.Shared.IsRecording;
 
     private void CloseWindow()
     {
@@ -492,6 +565,7 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
         {
             FullScreenToolbar.Deactivate();
         }
+        _secondWindow?.SetFullScreen(fullScreen);
         EnforceMinimumWindowSize();
         UpdatePointerLockPolicy();
         Screen.HandleFullScreenChanged();
@@ -533,6 +607,12 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
                 UpdatePointerLockPolicy();
                 UpdateKeyboardCapture();
                 DrainWindowPrompts();
+                UpdateSecondWindow();
+                break;
+            case nameof(SessionController.ImageSize):
+            case nameof(SessionController.HighPerformanceDisplays):
+            case nameof(SessionController.SeparatesDisplays):
+                UpdateSecondWindow();
                 break;
             case nameof(SessionController.Picture):
             case nameof(SessionController.Mode):
@@ -576,11 +656,14 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
                      Controller.CredentialPrompt is not null ||
                      Controller.Alert is not null ||
                      KeyShortcuts.Shared.IsRecording;
-        Screen.SetLocksPointer(Controller.IsPointerLockOn && available && !paused);
+        var locks = Controller.IsPointerLockOn && available && !paused;
+        Screen.SetLocksPointer(locks);
+        _secondWindow?.Screen.SetLocksPointer(locks);
     }
 
     private void UpdateKeyboardCapture()
     {
+        _secondWindow?.UpdateKeyboardCapture();
         var captures = _isWindowActive &&
                        !_isMinimized &&
                        !_isClosed &&
@@ -687,6 +770,11 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
             return;
         }
         Screen.TrackReleaseChord(keyEvent);
+        HandleSessionKey(keyEvent);
+    }
+
+    internal void HandleSessionKey(WinKeyEvent keyEvent)
+    {
         if (!keyEvent.IsModifier &&
             keyEvent.IsKeyDown &&
             KeyShortcuts.Shared.Action(KeyShortcut.FromVirtualKey(keyEvent.VirtualKey, keyEvent.Modifiers, keyEvent.IsExtended)) is { } action &&
@@ -699,7 +787,15 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
 
     private void OnRootPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (_capturesKeyboard || KeyShortcuts.Shared.IsRecording || Dialogs.IsOpen)
+        if (!_capturesKeyboard)
+        {
+            HandleUncapturedKey(e);
+        }
+    }
+
+    internal void HandleUncapturedKey(KeyRoutedEventArgs e)
+    {
+        if (!AcceptsInput)
         {
             return;
         }
@@ -847,8 +943,7 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
                 {
                     _isMinimized = minimized;
                     UpdateKeyboardCapture();
-                    Screen.SetOccluded(minimized);
-                    Controller.SetScreenVisible(!minimized);
+                    UpdateVisibility();
                     if (!minimized && Controller.IsFullScreen)
                     {
                         AssertFullScreenOverTaskbar();
@@ -873,7 +968,7 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
                 Controller.LocalKeyboardLayoutDidChange();
                 return false;
             case WmClipboardUpdate:
-                if (_isWindowActive)
+                if (_isWindowActive || _secondWindow is { IsWindowActive: true })
                 {
                     Controller.SendChangedClipboard();
                 }
@@ -897,6 +992,9 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
     {
         _isClosed = true;
         _isWindowActive = false;
+        var second = _secondWindow;
+        _secondWindow = null;
+        second?.Close();
         WinKeyHook.Release(_keyTarget);
         WinKeyHook.SetFullScreen(_hwnd, false);
         FullScreenToolbar.StateChanged -= OnFullScreenToolbarStateChanged;

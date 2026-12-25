@@ -22,6 +22,7 @@ public static class SessionCommands
         nameof(SessionController.Displays),
         nameof(SessionController.UsesHighPerformance),
         nameof(SessionController.HighPerformanceDisplays),
+        nameof(SessionController.SeparatesDisplays),
         nameof(SessionController.PictureMatchesWindow),
         nameof(SessionController.SupportsHdr),
         nameof(SessionController.CanUseHdr),

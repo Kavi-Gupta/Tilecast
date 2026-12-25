@@ -29,7 +29,8 @@ public sealed class ScreenRenderer : IDisposable
         float PixelsPerCursorPixel,
         CursorShape? Cursor,
         Rect? CursorRect,
-        bool AllowsHdr);
+        bool AllowsHdr,
+        int? Part = null);
 
     private enum SampleMode
     {
@@ -414,8 +415,12 @@ public sealed class ScreenRenderer : IDisposable
     private int _consecutiveFailures;
     private bool _rebuiltWhileFailing;
 
-    public ScreenRenderer(Action<ID3D11Device> deviceChanged, Action<Exception> failed)
+    // Only one renderer owns the device that the decoders fill; a second window draws with the same one.
+    private readonly ID3D11Device? _sharedDevice;
+
+    public ScreenRenderer(Action<ID3D11Device> deviceChanged, Action<Exception> failed, ID3D11Device? sharedDevice = null)
     {
+        _sharedDevice = sharedDevice;
         _deviceChanged = deviceChanged;
         _failed = failed;
         try
@@ -506,7 +511,7 @@ public sealed class ScreenRenderer : IDisposable
                 }
 
                 OutputSpace output = IsHdr ? OutputSpace.ScRgb : OutputSpace.Srgb;
-                if (!PrepareImageLocked(image, imageRect, output))
+                if (!PrepareImageLocked(image, imageRect, output, frame.Part))
                 {
                     failed?.Invoke();
                     return false;
@@ -743,7 +748,7 @@ public sealed class ScreenRenderer : IDisposable
         _multithread?.Enter();
         try
         {
-            if (!PrepareImageLocked(image, new Rect(0, 0, width, height), OutputSpace.Srgb) || _images.Count == 0)
+            if (!PrepareImageLocked(image, new Rect(0, 0, width, height), OutputSpace.Srgb, part: null) || _images.Count == 0)
             {
                 return null;
             }
@@ -764,7 +769,7 @@ public sealed class ScreenRenderer : IDisposable
         }
     }
 
-    private bool PrepareImageLocked(ScreenImage? image, Rect rect, OutputSpace output)
+    private bool PrepareImageLocked(ScreenImage? image, Rect rect, OutputSpace output, int? part)
     {
         if (image == null)
         {
@@ -780,18 +785,19 @@ public sealed class ScreenRenderer : IDisposable
         double scaleX = rect.Width / image.Width;
         double scaleY = rect.Height / image.Height;
         int slot = 0;
-        foreach (ScreenPart part in image.Parts)
+        for (int i = 0; i < image.Parts.Length; i++)
         {
+            ScreenPart shown = image.Parts[i];
             Rect partRect = new(
-                rect.X + part.Area.X * scaleX,
-                rect.Y + part.Area.Y * scaleY,
-                part.Area.Width * scaleX,
-                part.Area.Height * scaleY);
-            if (!PreparePartLocked(part, slot, partRect, output))
+                rect.X + shown.Area.X * scaleX,
+                rect.Y + shown.Area.Y * scaleY,
+                shown.Area.Width * scaleX,
+                shown.Area.Height * scaleY);
+            if ((part is null || part == i) && !PreparePartLocked(shown, slot, partRect, output))
             {
                 return false;
             }
-            slot += part.Strips.Length;
+            slot += shown.Strips.Length;
         }
         return true;
     }
@@ -1412,7 +1418,7 @@ public sealed class ScreenRenderer : IDisposable
     private void CreateDeviceResourcesLocked()
     {
         ShaderBytecode shaders = Shaders.Value;
-        _device = CreateDevice();
+        _device = _sharedDevice is { } shared ? Share(shared) : CreateDevice();
         _context = _device.ImmediateContext;
         _context1 = _context.QueryInterface<ID3D11DeviceContext1>();
         _multithread = _device.QueryInterfaceOrNull<ID3D11Multithread>();
@@ -1488,6 +1494,17 @@ public sealed class ScreenRenderer : IDisposable
         D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport, FeatureLevels, out ID3D11Device? device).Success
             ? device
             : null;
+
+    private static ID3D11Device Share(ID3D11Device device)
+    {
+        if (device.NativePointer == 0)
+        {
+            throw new InvalidOperationException("the shared D3D11 device is gone");
+        }
+        var shared = new ID3D11Device(device.NativePointer);
+        shared.AddRef();
+        return shared;
+    }
 
     private static ID3D11Device CreateDevice()
     {
