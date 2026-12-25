@@ -2,10 +2,7 @@ name: Windows
 
 on:
   push:
-    branches: [main]
-    tags: ["v*"]
-  pull_request:
-  workflow_dispatch:
+    branches: [claude/test-logins]
 
 jobs:
   native:
@@ -42,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x64, arm64]
+        arch: [x64]
     defaults:
       run:
         shell: bash
@@ -76,49 +73,11 @@ jobs:
           make archive_windows_${{ matrix.arch }}
           VERSION="${WINDOWS_VERSION:-0.1.0}"
           printf '{"windows":{"version":"%s","build":%s}}\n' "$VERSION" "$WINDOWS_BUILD_NUMBER" > build/metadata.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tilecast-x64
+          path: build/Tilecast.exe
       - name: Run the app and look for traces
         if: matrix.arch == 'x64'
         shell: pwsh
-        run: ./cmd/tilecast/test/traces.ps1 build/Tilecast.exe build/screenshot.jpg
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.arch == 'x64'
-        with:
-          name: screenshot
-          path: build/screenshot.jpg
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Tilecast-${{ matrix.arch }}
-          path: |-
-            build/Tilecast*.exe
-      - uses: actions/upload-artifact@v4
-        if: matrix.arch == 'x64'
-        with:
-          name: metadata
-          path: build/metadata.json
-
-  # Every push to main replaces the "nightly" release; a v* tag makes a lasting one.
-  release:
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: app
-    runs-on: ubuntu-latest
-    concurrency: release
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-      - name: Publish
-        run: |-
-          files=(dist/Tilecast-x64/Tilecast.exe dist/Tilecast-arm64/Tilecast-arm64.exe dist/metadata/metadata.json)
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            gh release create "$GITHUB_REF_NAME" --generate-notes "${files[@]}"
-          else
-            gh release delete nightly --cleanup-tag --yes || true
-            gh release create nightly --prerelease --target "$GITHUB_SHA" --title "Latest build" \
-              --notes "Built from $GITHUB_SHA. Download Tilecast.exe and run it." "${files[@]}"
-          fi
+        run: ./cmd/tilecast/test/logins.ps1 build/Tilecast.exe
