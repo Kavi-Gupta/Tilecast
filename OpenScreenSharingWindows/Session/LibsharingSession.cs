@@ -216,6 +216,9 @@ public sealed class LibsharingSession
     public void SetVirtualDisplay(VirtualDisplayMode mode, int largestSide) =>
         Call(session => session.SetVirtualDisplay(mode.Width, mode.Height, mode.Density, largestSide, largestSide));
 
+    public void SetTwoVirtualDisplays(VirtualDisplayMode mode) =>
+        Call(session => session.SetTwoVirtualDisplays(mode.Width, mode.Height, mode.Density));
+
     public void SetVisible(bool visible) => Call(session => session.SetVisible(visible));
 
     public void SetKeepsAwake(bool enabled) => Call(session => session.SetKeepsAwake(enabled));
@@ -224,7 +227,7 @@ public sealed class LibsharingSession
 
     public void SetUpdateRate(int rate) => Call(session => session.SetUpdateRate(rate));
 
-    public void RequestKeyframe() => Call(static session => session.RequestKeyframe());
+    public void RequestKeyframe(int display) => Call(session => session.RequestDisplayKeyframe(display));
 
     public void SendMicrophoneAudio(byte[] data) => Call(session => session.SendMicrophoneAudio(data));
 
@@ -668,7 +671,10 @@ public sealed class LibsharingSession
                     physicalIndex++;
                     name = L.Tr("Display {0}", physicalIndex + 1);
                 }
-                result.Add(new RemoteDisplay(d.DisplayID, name, d.LogicalWidth, d.LogicalHeight, d.IsMain, d.IsVirtual));
+                result.Add(new RemoteDisplay(d.DisplayID, name, d.LogicalWidth, d.LogicalHeight, d.IsMain, d.IsVirtual)
+                {
+                    Area = new PixelRect(d.X, d.Y, d.Width, d.Height),
+                });
             }
 
             var sorted = result.OrderBy(display => !display.IsMain).ToList();
@@ -852,7 +858,8 @@ public sealed class LibsharingSession
                 format.ParameterSets,
                 format.Bands,
                 format.Height,
-                isHdr));
+                isHdr,
+                format.Display));
             UpdateInfo(info => info with { VideoCodec = summary });
         }
 
@@ -874,7 +881,8 @@ public sealed class LibsharingSession
                 ChangedBands: unit.ChangedBands,
                 Discontinuity: unit.Discontinuity,
                 Arrival: now - (Math.Max(unit.HoldNanoseconds, 0L) / 1_000_000_000.0),
-                Composed: unit.Composed ? now - (unit.ComposeNanoseconds / 1_000_000_000.0) : null));
+                Composed: unit.Composed ? now - (unit.ComposeNanoseconds / 1_000_000_000.0) : null,
+                Display: unit.Display));
         }
 
         public void OnAudioFormat(GoAudioFormat format) =>

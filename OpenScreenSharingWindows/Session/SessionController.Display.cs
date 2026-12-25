@@ -11,6 +11,7 @@ public sealed partial class SessionController
     private IReadOnlyList<RemoteDisplay> _displays = [];
     private DisplaySelection _displaySelection = new DisplaySelection.Display(1);
     private bool _usesHighPerformance;
+    private HighPerformanceDisplays _highPerformanceDisplays;
     private SessionQuality _quality = SessionQuality.Adaptive;
     private Size _imageSize;
     private ScreenPicture _picture = ScreenPicture.None;
@@ -38,6 +39,8 @@ public sealed partial class SessionController
     public IReadOnlyList<RemoteDisplay> Displays => _displays;
     public DisplaySelection DisplaySelection => _displaySelection;
     public bool UsesHighPerformance => _usesHighPerformance;
+    public HighPerformanceDisplays HighPerformanceDisplays => _highPerformanceDisplays;
+    public bool ShowsTwoDisplays => _usesHighPerformance && _highPerformanceDisplays == HighPerformanceDisplays.TwoVirtual;
     public SessionQuality Quality => _quality;
     public Size ImageSize => _imageSize;
     public ScreenPicture Picture => _picture;
@@ -91,10 +94,15 @@ public sealed partial class SessionController
         }
     }
 
-    public bool WantsVirtualDisplay => _usesHighPerformance || Route.RemoteProtocol == RemoteProtocol.Rdp;
+    // The one virtual display that follows the window. Two of them are made while connecting and then
+    // stay as they are.
+    public bool WantsVirtualDisplay =>
+        (_usesHighPerformance && _highPerformanceDisplays == HighPerformanceDisplays.MatchWindow) ||
+        Route.RemoteProtocol == RemoteProtocol.Rdp;
     public bool PictureMatchesWindow => WantsVirtualDisplay && _capabilities.HasFlag(SessionCapabilities.VirtualDisplay);
 
     public bool SupportsHdr =>
+        _highPerformanceDisplays == HighPerformanceDisplays.MatchWindow &&
         DecoderCapabilities.Current
             .GetPixelFormats(_networkConfiguration.Chroma, _displaySupportsHdr)
             .HasFlag(DecoderPixelFormats.Yuv444TenBitFullRange);
@@ -103,6 +111,53 @@ public sealed partial class SessionController
         _usesHighPerformance &&
         _capabilities.HasFlag(SessionCapabilities.HighPerformance) &&
         SupportsHdr;
+
+    public string? HdrUnavailableReason =>
+        _networkConfiguration.Chroma == ChromaSampling.Yuv420
+            ? L.Tr("needs Network Quality “Local Network” or “High Definition”")
+        : _highPerformanceDisplays != HighPerformanceDisplays.MatchWindow ? L.Tr("needs a single virtual display")
+        : !DecoderCapabilities.Current.SupportsHdrDecode ? L.Tr("this GPU can’t decode it")
+        : !_displaySupportsHdr ? L.Tr("turn on HDR in Windows display settings")
+        : !_capabilities.HasFlag(SessionCapabilities.HighPerformance) ? L.Tr("not offered by this Mac")
+        : null;
+
+    public void SetHighPerformanceDisplays(HighPerformanceDisplays displays)
+    {
+        if (displays == _highPerformanceDisplays)
+        {
+            return;
+        }
+        _highPerformanceDisplays = displays;
+        NotifyHighPerformanceDisplays();
+        RememberState();
+        if (_usesHighPerformance && _hasConnected)
+        {
+            ReconnectNow();
+        }
+    }
+
+    private void NotifyHighPerformanceDisplays()
+    {
+        Notify(nameof(HighPerformanceDisplays));
+        Notify(nameof(PictureMatchesWindow));
+        Notify(nameof(SupportsHdr));
+        Notify(nameof(CanUseHdr));
+    }
+
+    // Without this, a Mac that refuses two displays would refuse every later connection as well.
+    private void GiveUpTwoDisplays()
+    {
+        if (!ShowsTwoDisplays || _hasPicture)
+        {
+            return;
+        }
+        _highPerformanceDisplays = HighPerformanceDisplays.MatchWindow;
+        NotifyHighPerformanceDisplays();
+        RememberState();
+        Alert = AlertState.Failure(
+            L.Tr("Two Displays Turned Off"),
+            new InvalidOperationException(L.Tr("The Mac ended the connection before it showed two virtual displays.")));
+    }
 
     private void StartHighPerformanceIfDisplayReady()
     {
@@ -186,6 +241,8 @@ public sealed partial class SessionController
     {
         _displays = displays;
         _displaySelection = selection;
+        // The first video is the main display, which comes first here as well.
+        Pipeline.SetDisplayAreas(ShowsTwoDisplays ? [.. displays.Select(d => d.Area)] : []);
         Notify(nameof(Displays));
         Notify(nameof(DisplaySelection));
 
@@ -218,6 +275,7 @@ public sealed partial class SessionController
             return;
         }
         var started = _picture.Kind != ScreenPictureKind.None;
+        GiveUpTwoDisplays();
         ReleaseAllKeys();
         Teardown();
         Phase = new SessionPhase.Failed(new SessionFailure(

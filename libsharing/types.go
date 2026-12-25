@@ -249,6 +249,11 @@ type Display struct {
 	LogicalWidth  int32
 	LogicalHeight int32
 
+	X      int32
+	Y      int32
+	Width  int32
+	Height int32
+
 	IsMain    bool
 	IsVirtual bool
 }
@@ -271,6 +276,10 @@ func newDisplayList(layout *rfb.DisplayLayout) DisplayList {
 				DisplayID:     int64(display.ID),
 				LogicalWidth:  int32(display.Logical.Width),
 				LogicalHeight: int32(display.Logical.Height),
+				X:             int32(display.Backing.X),
+				Y:             int32(display.Backing.Y),
+				Width:         int32(display.Backing.Width),
+				Height:        int32(display.Backing.Height),
 				IsMain:        display.Flags&rfb.DisplayFlagMain != 0,
 				IsVirtual:     display.Flags&rfb.DisplayFlagVirtual != 0,
 			}

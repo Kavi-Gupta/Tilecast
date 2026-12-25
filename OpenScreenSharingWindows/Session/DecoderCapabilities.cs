@@ -19,16 +19,15 @@ public enum DecoderPixelFormats
 
 public sealed class DecoderCapabilities
 {
-    private const int MainProbeSize = 64;
+    private const int MainProbeSize = 256;
     private const int FullChromaProbeSize = 160;
 
     private const string MainParameterSets =
-        "0000001840010c01ffff01600000030090000003000003001e928090" +
-        "0000002642010101600000030090000003000003001ea0208105964a924cae0100000303e8000061a808" +
-        "000000074401c172b42240";
-    private const string MainFrame = "0000000c2801af1d80f7015bd6beccf0";
+        "0000001840010c01ffff01600000030090000003000003003f9598090000002942010101600000030090000003000003003fa00808040596566924c2f016" +
+        "8080000003008000001e04000000064401c171a112";
+    private const string MainFrame = "000000202801ad60c53f64a929a4e7291b48000003000003000003000003000003002920";
 
-    // NVDEC refuses HEVC pictures below 144x144, so the 4:4:4 probes are larger than the 4:2:0 one.
+    // NVIDIA's decoder refuses HEVC pictures below 144x144, so every probe is larger than that.
     private const string FullChromaParameterSets =
         "0000001740010c01ffff0408000003009e2800000300001eba0240000000284201010408000003009e2800000300001e9002" +
         "84050b2dd25261780b604000000300400000030042000000084401c07030601120";
@@ -99,16 +98,24 @@ public sealed class DecoderCapabilities
         }
         using (device)
         {
-            if (HardwareHevcMaximumSize(device) is not { } hardwareSize || !DecodesInHardware(device, MainParameterSets, MainFrame, MainProbeSize))
+            if (HardwareHevcMaximumSize(device) is not { } hardwareSize)
+            {
+                LibsharingLog.Warning("the GPU offers no HEVC decoder");
+                return;
+            }
+            bool main = DecodesInHardware(device, MainParameterSets, MainFrame, MainProbeSize);
+            bool fullChroma = DecodesInHardware(device, FullChromaParameterSets, FullChromaFrame, FullChromaProbeSize);
+            SupportsHdrDecode = DecodesInHardware(device, HdrParameterSets, HdrFrame, FullChromaProbeSize);
+            LibsharingLog.Info($"hardware HEVC up to {hardwareSize.Width}x{hardwareSize.Height}: 4:2:0 {main}, 4:4:4 {fullChroma}, 4:4:4 10-bit {SupportsHdrDecode}");
+            if (!main && !fullChroma)
             {
                 return;
             }
             MaximumPixelRate = (long)hardwareSize.Width * hardwareSize.Height * PixelRateFactor;
             SupportsFullChroma = true;
-            FullChromaPixelRate = DecodesInHardware(device, FullChromaParameterSets, FullChromaFrame, FullChromaProbeSize)
+            FullChromaPixelRate = fullChroma
                 ? MaximumPixelRate
                 : Math.Min(MaximumPixelRate, SoftwarePixelRate);
-            SupportsHdrDecode = DecodesInHardware(device, HdrParameterSets, HdrFrame, FullChromaProbeSize);
         }
     }
 

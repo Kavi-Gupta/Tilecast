@@ -38,6 +38,7 @@ type Answer struct {
 	Height        int
 	TilesPerFrame int
 	LTRPEnabled   bool
+	Second        *Answer
 }
 
 const (
@@ -106,6 +107,13 @@ func parseReply(payload []byte) (any, error) {
 		answer, err := parseVideoAnswer(body[18+audioLength : 18+audioLength+videoLength])
 		if err != nil {
 			return nil, E.Cause(err, "parse video answer")
+		}
+		if video2Length > 0 {
+			offset := 18 + audioLength + videoLength
+			answer.Second, err = parseVideoAnswer(body[offset : offset+video2Length])
+			if err != nil {
+				return nil, E.Cause(err, "parse second video answer")
+			}
 		}
 		return answer, nil
 	case 3:

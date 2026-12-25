@@ -2,14 +2,20 @@ using Windows.Foundation;
 
 namespace Io.Nekohasekai.ScreenSharing.Session;
 
-public sealed record ScreenImage(Framebuffer? Framebuffer, VideoImage[] Strips, int Width, int Height)
+// The picture of one display and where it belongs in the image.
+public sealed record ScreenPart(VideoImage[] Strips, int Height, PixelRect Area);
+
+public sealed record ScreenImage(Framebuffer? Framebuffer, ScreenPart[] Parts, int Width, int Height)
 {
     public ScreenImage Retain()
     {
         Framebuffer?.Retain();
-        foreach (VideoImage strip in Strips)
+        foreach (ScreenPart part in Parts)
         {
-            strip.Retain();
+            foreach (VideoImage strip in part.Strips)
+            {
+                strip.Retain();
+            }
         }
         return this;
     }
@@ -17,9 +23,12 @@ public sealed record ScreenImage(Framebuffer? Framebuffer, VideoImage[] Strips, 
     public void Release()
     {
         Framebuffer?.Release();
-        foreach (VideoImage strip in Strips)
+        foreach (ScreenPart part in Parts)
         {
-            strip.Release();
+            foreach (VideoImage strip in part.Strips)
+            {
+                strip.Release();
+            }
         }
     }
 }
@@ -68,6 +77,11 @@ public sealed class DisplayPipeline : IDisposable
     private bool _waitsForDisplay;
     private Held? _held;
     private VideoImage[] _strips = [];
+    private int _stripsHeight;
+    private VideoImage[] _secondStrips = [];
+    private int _secondHeight;
+    private PixelRect[] _areas = [];
+    private ScreenPart[] _parts = [];
     private bool _isVideo;
     private int _width;
     private int _height;
@@ -238,6 +252,62 @@ public sealed class DisplayPipeline : IDisposable
         {
             handler?.Invoke();
         }
+    }
+
+    // The clocks of the two streams are unrelated, so the second display is shown as it arrives.
+    public void SetSecondVideoFrame(DecodedVideoFrame frame)
+    {
+        Update(() =>
+        {
+            if (!_isVideo)
+            {
+                frame.Release();
+                return;
+            }
+            foreach (VideoImage strip in _secondStrips)
+            {
+                strip.Release();
+            }
+            _secondStrips = frame.Strips;
+            _secondHeight = frame.CanvasHeight;
+            ArrangeLocked();
+        });
+    }
+
+    public void SetDisplayAreas(PixelRect[] areas)
+    {
+        Update(() =>
+        {
+            _areas = areas;
+            ArrangeLocked();
+        });
+    }
+
+    private void ArrangeLocked()
+    {
+        if (_strips.Length == 0)
+        {
+            _parts = [];
+            return;
+        }
+        var first = new PixelRect(0, 0, _strips[0].Width, _stripsHeight);
+        if (_secondStrips.Length == 0)
+        {
+            _parts = [new ScreenPart(_strips, _stripsHeight, first)];
+            (_width, _height) = (first.Width, first.Height);
+            return;
+        }
+        var second = new PixelRect(first.Width, 0, _secondStrips[0].Width, _secondHeight);
+        if (_areas is [{ Width: > 0, Height: > 0 } one, { Width: > 0, Height: > 0 } two])
+        {
+            int left = Math.Min(one.X, two.X);
+            int top = Math.Min(one.Y, two.Y);
+            first = one with { X = one.X - left, Y = one.Y - top };
+            second = two with { X = two.X - left, Y = two.Y - top };
+        }
+        _parts = [new ScreenPart(_strips, _stripsHeight, first), new ScreenPart(_secondStrips, _secondHeight, second)];
+        _width = Math.Max(first.X + first.Width, second.X + second.Width);
+        _height = Math.Max(first.Y + first.Height, second.Y + second.Height);
     }
 
     public int? UpdateFramebuffer(Rect dirty)
@@ -479,6 +549,12 @@ public sealed class DisplayPipeline : IDisposable
             strip.Release();
         }
         _strips = [];
+        foreach (VideoImage strip in _secondStrips)
+        {
+            strip.Release();
+        }
+        _secondStrips = [];
+        _parts = [];
     }
 
     private int DueCountLocked(double time)
@@ -520,10 +596,13 @@ public sealed class DisplayPipeline : IDisposable
                 _scheduled[i].Frame.Release();
             }
             _scheduled.RemoveRange(0, count);
-            ClearVideoFrameLocked();
+            foreach (VideoImage strip in _strips)
+            {
+                strip.Release();
+            }
             _strips = latest.Strips;
-            _width = latest.Strips[0].Width;
-            _height = latest.CanvasHeight;
+            _stripsHeight = latest.CanvasHeight;
+            ArrangeLocked();
         });
 
         foreach (var (ready, picture) in promoted)
@@ -538,7 +617,7 @@ public sealed class DisplayPipeline : IDisposable
 
     private ScreenImage CurrentImageLocked() =>
         _isVideo
-            ? new ScreenImage(null, _strips, _width, _height).Retain()
+            ? new ScreenImage(null, _parts, _width, _height).Retain()
             : new ScreenImage(_presented, [], _width, _height).Retain();
 
     private void HoldLocked(PictureChange change)

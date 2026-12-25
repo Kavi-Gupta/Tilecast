@@ -28,8 +28,22 @@ func newInputClient(accepts ...uint8) *Client {
 	return client
 }
 
-// sent writes the queue out and returns the pointer events a Mac would read from it.
+type timedPointer struct {
+	wirePointer
+	elapsed time.Duration
+}
+
 func sent(t *testing.T, client *Client) []wirePointer {
+	t.Helper()
+	var events []wirePointer
+	for _, event := range decodeSent(t, client) {
+		events = append(events, event.wirePointer)
+	}
+	return events
+}
+
+// decodeSent writes the queue out and returns the pointer events a Mac would read from it.
+func decodeSent(t *testing.T, client *Client) []timedPointer {
 	t.Helper()
 	local, remote := net.Pipe()
 	client.outbox.Close()
@@ -51,14 +65,14 @@ func sent(t *testing.T, client *Client) []wirePointer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var events []wirePointer
+	var events []timedPointer
 	for len(data) > 0 {
 		switch data[0] {
 		case ClientMessagePointerEvent:
-			events = append(events, wirePointer{
+			events = append(events, timedPointer{wirePointer: wirePointer{
 				buttons: data[1],
 				x:       int(binary.BigEndian.Uint16(data[2:])), y: int(binary.BigEndian.Uint16(data[4:])),
-			})
+			}})
 			data = data[6:]
 		case ClientMessageEncryptedEvent:
 			plain := make([]byte, 16)
@@ -73,7 +87,7 @@ func sent(t *testing.T, client *Client) []wirePointer {
 			if data[1]&1 != 0 {
 				event.clickCount = int(data[1] >> 1)
 			}
-			events = append(events, event)
+			events = append(events, timedPointer{event, time.Duration(binary.BigEndian.Uint32(plain[6:])) * time.Microsecond})
 			data = data[18:]
 		default:
 			t.Fatalf("unexpected message 0x%02x", data[0])
@@ -115,12 +129,37 @@ func TestMenuSelectionIsEncryptedThroughout(t *testing.T) {
 	}
 	expectPointers(t, sent(t, client),
 		wirePointer{true, 0, 0, 50, 5},
-		wirePointer{true, 1, 1, 50, 5},
-		wirePointer{true, 1, 0, 50, 5},
+		wirePointer{true, 0, 1, 50, 5},
+		wirePointer{true, 0, 0, 50, 5},
 		// Of queued moves only the newest is sent, and always before the next click.
 		wirePointer{true, 0, 0, 55, 30},
-		wirePointer{true, 1, 1, 55, 30},
-		wirePointer{true, 1, 0, 55, 30})
+		wirePointer{true, 0, 1, 55, 30},
+		wirePointer{true, 0, 0, 55, 30})
+}
+
+func TestPointerTiming(t *testing.T) {
+	client := newInputClient(ClientMessageEncryptedEvent)
+	const held = 30 * time.Millisecond
+	_ = client.SendPointer(10, 10, input.ButtonLeft, 1)
+	time.Sleep(held)
+	_ = client.SendPointer(10, 10, 0, 1)
+	time.Sleep(held)
+	_ = client.SendPointer(10, 10, input.ButtonLeft, 2)
+	events := decodeSent(t, client)
+	if len(events) != 3 {
+		t.Fatalf("sent %d events, want 3", len(events))
+	}
+	if events[0].elapsed != 0 {
+		t.Errorf("first event follows another by %v", events[0].elapsed)
+	}
+	for _, event := range events[1:] {
+		if event.elapsed < held || event.elapsed > time.Second {
+			t.Errorf("event %v after the previous one, want about %v", event.elapsed, held)
+		}
+	}
+	if events[2].clickCount != 2 {
+		t.Errorf("click count %d, want 2", events[2].clickCount)
+	}
 }
 
 func TestDragKeepsTheButtonHeld(t *testing.T) {
@@ -129,7 +168,7 @@ func TestDragKeepsTheButtonHeld(t *testing.T) {
 	_ = client.SendPointer(20, 20, input.ButtonRight, 1)
 	_ = client.SendPointer(20, 20, 0, 1)
 	expectPointers(t, sent(t, client),
-		wirePointer{true, 1, 2, 5, 5}, wirePointer{true, 0, 2, 10, 10}, wirePointer{true, 1, 0, 10, 10})
+		wirePointer{true, 0, 2, 5, 5}, wirePointer{true, 0, 2, 10, 10}, wirePointer{true, 0, 0, 10, 10})
 }
 
 func TestScrollPulses(t *testing.T) {

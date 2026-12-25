@@ -91,6 +91,8 @@ func NewHighPerformanceOptions() *HighPerformanceOptions {
 }
 
 type VideoFormat struct {
+	Display int32
+
 	Codec int32
 
 	Bands int32
@@ -104,6 +106,8 @@ type VideoFormat struct {
 }
 
 type VideoAccessUnit struct {
+	Display int32
+
 	Data []byte
 
 	Timestamp int64
@@ -383,6 +387,10 @@ func newAudioFormat(format media.AudioFormat) AudioFormat {
 }
 
 func (s *Session) RequestKeyframe() error {
+	return s.RequestDisplayKeyframe(0)
+}
+
+func (s *Session) RequestDisplayKeyframe(display int32) error {
 	client, err := s.connected()
 	if err != nil {
 		return err
@@ -391,7 +399,7 @@ func (s *Session) RequestKeyframe() error {
 	if stream == nil {
 		return E.New("the High Performance stream is not running")
 	}
-	stream.RequestKeyframe()
+	stream.RequestKeyframe(int(display))
 	return nil
 }
 
@@ -418,6 +426,7 @@ func (e *mediaEvents) VideoFormat(format media.VideoFormat) {
 		codec = CodecH264
 	}
 	e.session.handler.OnVideoFormat(VideoFormat{
+		Display:       int32(format.Display),
 		Codec:         codec,
 		Bands:         int32(format.Bands),
 		Height:        int32(format.Height),
@@ -437,6 +446,7 @@ func (e *mediaEvents) VideoAccessUnit(unit media.VideoAccessUnit) {
 		composed = time.Since(unit.ComposedAt)
 	}
 	e.session.handler.OnVideoAccessUnit(VideoAccessUnit{
+		Display:            int32(unit.Display),
 		Data:               unit.Data,
 		Timestamp:          unit.Timestamp,
 		ClockRate:          int32(unit.ClockRate),

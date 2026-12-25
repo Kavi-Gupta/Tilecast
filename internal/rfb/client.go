@@ -128,6 +128,7 @@ type Client struct {
 	keepsAwake       bool
 	cursorArming     bool
 	cursorArmed      time.Time
+	lastPointer      time.Time
 
 	lastUpdate      atomic.Int64
 	pictureEncoding atomic.Int64

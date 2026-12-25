@@ -185,7 +185,10 @@ public sealed partial class SessionController
                 }
             });
 
-        _restoresDisplay = _chosenDisplay is not null;
+        // In high performance the Mac takes pointer positions relative to the selected display, which
+        // has to stay the one that the video shows.
+        _restoresDisplay = _chosenDisplay is not null && !_usesHighPerformance;
+        Pipeline.SetDisplayAreas([]);
         SetAwaitsResolutionChange(false);
         Pipeline.HoldPicture();
         if (_phase is not SessionPhase.Reconnecting)
@@ -202,6 +205,10 @@ public sealed partial class SessionController
         SetAwaitsVirtualDisplay(WantsVirtualDisplay);
         _virtualDisplayRequests.Open();
         RequestVirtualDisplay();
+        if (ShowsTwoDisplays)
+        {
+            session.SetTwoVirtualDisplays(VirtualDisplayMode.OneOfTwo(_screenSize, session.DisplayWidthMultiple));
+        }
         if (_usesHighPerformance)
         {
             session.StartHighPerformance();
@@ -359,6 +366,10 @@ public sealed partial class SessionController
 
         if (newPhase is SessionPhase.Failed { Failure: var failure })
         {
+            if (failure.Kind == SessionFailureKind.ConnectionLost && _phase is SessionPhase.Connected)
+            {
+                GiveUpTwoDisplays();
+            }
             var unreachable = failure.Kind is SessionFailureKind.Unreachable or SessionFailureKind.HostNotFound;
             var retryable = failure.Kind == SessionFailureKind.ConnectionLost || (reconnecting && unreachable);
             if (retryable && _hasConnected && _reconnectAttempts < ReconnectLimit && _credentials is { } creds)

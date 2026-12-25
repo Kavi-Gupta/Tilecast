@@ -14,6 +14,8 @@ public sealed class LibsharingLog : GoLogHandler
 
     public static void Install() => GoLibsharing.SetLogHandler(Instance, -4);
 
+    public static void Info(string message) => Instance.Log(0, message);
+
     public static void Warning(string message) => Instance.Log(4, message);
 
     public static void Error(string message) => Instance.Log(8, message);

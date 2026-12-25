@@ -50,6 +50,14 @@ public abstract record DisplaySelection
 
 public readonly record struct WindowSize(double Width, double Height);
 
+[JsonConverter(typeof(CamelCaseEnumJsonConverter<HighPerformanceDisplays>))]
+public enum HighPerformanceDisplays
+{
+    MatchWindow,
+    TwoVirtual,
+    MacDisplay,
+}
+
 public sealed record SessionMemory(
     SessionQuality Quality = SessionQuality.Adaptive,
     bool Observes = false,
@@ -61,7 +69,8 @@ public sealed record SessionMemory(
     bool SendsAudio = false,
     WindowSize? WindowSize = null,
     bool LocksPointer = false,
-    bool UsesNativeTouch = true)
+    bool UsesNativeTouch = true,
+    HighPerformanceDisplays HighPerformanceDisplays = HighPerformanceDisplays.MatchWindow)
 {
     public const double DefaultResolutionScale = 1.0;
 }
@@ -145,6 +154,7 @@ public sealed record Computer
     public double WindowHeight { get; init; }
     public bool LocksPointer { get; init; }
     public bool UsesNativeTouch { get; init; } = true;
+    public HighPerformanceDisplays HighPerformanceDisplays { get; init; }
     internal UndecryptablePassword? UndecryptablePassword { get; init; }
 
     public Computer()
@@ -214,7 +224,8 @@ public sealed record Computer
             SendsAudio: SendsAudio,
             WindowSize: WindowWidth > 0 && WindowHeight > 0 ? new WindowSize(WindowWidth, WindowHeight) : null,
             LocksPointer: LocksPointer,
-            UsesNativeTouch: UsesNativeTouch);
+            UsesNativeTouch: UsesNativeTouch,
+            HighPerformanceDisplays: HighPerformanceDisplays);
 
     public Computer Remember(SessionMemory memory) =>
         this with
@@ -230,6 +241,7 @@ public sealed record Computer
                 _ => -1,
             },
             UsesHdr = memory.UsesHdr,
+            HighPerformanceDisplays = memory.HighPerformanceDisplays,
             ReceivesAudio = memory.ReceivesAudio,
             SendsAudio = memory.SendsAudio,
             WindowWidth = memory.WindowSize?.Width ?? 0,
@@ -289,6 +301,7 @@ public sealed record Computer
                WindowHeight.Equals(other.WindowHeight) &&
                LocksPointer == other.LocksPointer &&
                UsesNativeTouch == other.UsesNativeTouch &&
+               HighPerformanceDisplays == other.HighPerformanceDisplays &&
                ThumbnailsEqual(Thumbnail, other.Thumbnail);
     }
 
@@ -321,6 +334,7 @@ public sealed record Computer
         hash.Add(SendsAudio);
         hash.Add(LocksPointer);
         hash.Add(UsesNativeTouch);
+        hash.Add(HighPerformanceDisplays);
         return hash.ToHashCode();
     }
 

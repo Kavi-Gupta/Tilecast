@@ -55,6 +55,7 @@ public sealed class AppDatabase
         ("windowHeight", "REAL NOT NULL", computer => computer.WindowHeight),
         ("locksPointer", "INTEGER NOT NULL", computer => computer.LocksPointer),
         ("usesNativeTouch", "INTEGER NOT NULL", computer => computer.UsesNativeTouch),
+        ("highPerformanceDisplays", "TEXT NOT NULL DEFAULT 'matchWindow'", computer => computer.HighPerformanceDisplays.RawValue()),
     ];
 
     private static readonly string Columns = string.Join(", ", ComputerColumns.Select(column => column.Name));
@@ -125,12 +126,35 @@ public sealed class AppDatabase
                     data BLOB NOT NULL
                 );
                 """);
+            AddMissingColumns(connection);
             return connection;
         }
         catch
         {
             connection.Dispose();
             throw;
+        }
+    }
+
+    // A column added after the first release needs a default in its type, for the rows already there.
+    private static void AddMissingColumns(SqliteConnection connection)
+    {
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT name FROM pragma_table_info('computers');";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                existing.Add(reader.GetString(0));
+            }
+        }
+        foreach (var (name, type, _) in ComputerColumns)
+        {
+            if (!existing.Contains(name))
+            {
+                Execute(connection, $"ALTER TABLE computers ADD COLUMN {name} {type};");
+            }
         }
     }
 
@@ -334,6 +358,7 @@ public sealed class AppDatabase
                     WindowHeight = Real("windowHeight"),
                     LocksPointer = Flag("locksPointer"),
                     UsesNativeTouch = Flag("usesNativeTouch"),
+                    HighPerformanceDisplays = CamelCaseEnum.Parse<HighPerformanceDisplays>(Text("highPerformanceDisplays")) ?? HighPerformanceDisplays.MatchWindow,
                 };
             }
             catch (Exception error) when (error is not SqliteException)

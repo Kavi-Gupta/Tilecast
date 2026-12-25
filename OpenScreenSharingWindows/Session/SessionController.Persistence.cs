@@ -20,6 +20,7 @@ public sealed partial class SessionController
         _windowSize = memory.WindowSize;
         _isPointerLockOn = memory.LocksPointer;
         _isNativeTouchOn = memory.UsesNativeTouch;
+        _highPerformanceDisplays = memory.HighPerformanceDisplays;
         Notify("");
     }
 
@@ -35,7 +36,8 @@ public sealed partial class SessionController
             SendsAudio: _sendsAudio,
             WindowSize: _windowSize,
             LocksPointer: _isPointerLockOn,
-            UsesNativeTouch: _isNativeTouchOn);
+            UsesNativeTouch: _isNativeTouchOn,
+            HighPerformanceDisplays: _highPerformanceDisplays);
 
     private void RememberState() => SaveToStore(store => store.Remember(CurrentMemory, _computerId));
 

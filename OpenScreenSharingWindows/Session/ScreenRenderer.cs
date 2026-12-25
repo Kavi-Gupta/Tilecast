@@ -468,7 +468,7 @@ public sealed class ScreenRenderer : IDisposable
             }
 
             ScreenImage? image = frame.Snapshot.Image;
-            bool wantsHdr = frame.AllowsHdr && image is { Strips: [{ Transfer: not VideoTransfer.Srgb }, ..] };
+            bool wantsHdr = frame.AllowsHdr && image is { Parts: [{ Strips: [{ Transfer: not VideoTransfer.Srgb }, ..] }, ..] };
             float scaleX = frame.CompositionScaleX > 0 ? frame.CompositionScaleX : 1.0f;
             float scaleY = frame.CompositionScaleY > 0 ? frame.CompositionScaleY : 1.0f;
             int pixelWidth = Math.Max(1, (int)MathF.Round((float)frame.ViewSize.Width * scaleX));
@@ -777,19 +777,40 @@ public sealed class ScreenRenderer : IDisposable
             return true;
         }
 
-        VideoImage[] strips = image.Strips;
+        double scaleX = rect.Width / image.Width;
+        double scaleY = rect.Height / image.Height;
+        int slot = 0;
+        foreach (ScreenPart part in image.Parts)
+        {
+            Rect partRect = new(
+                rect.X + part.Area.X * scaleX,
+                rect.Y + part.Area.Y * scaleY,
+                part.Area.Width * scaleX,
+                part.Area.Height * scaleY);
+            if (!PreparePartLocked(part, slot, partRect, output))
+            {
+                return false;
+            }
+            slot += part.Strips.Length;
+        }
+        return true;
+    }
+
+    private bool PreparePartLocked(ScreenPart part, int firstSlot, Rect rect, OutputSpace output)
+    {
+        VideoImage[] strips = part.Strips;
         int stripHeight = strips[0].Height;
-        double height = image.Height;
+        double height = part.Height;
         for (int band = 0; band < strips.Length; band++)
         {
             int top = band * stripHeight;
-            int visible = Math.Min(stripHeight, image.Height - top);
+            int visible = Math.Min(stripHeight, part.Height - top);
             if (visible <= 0)
             {
                 continue;
             }
             Rect bandRect = new(rect.X, rect.Y + rect.Height * (top / height), rect.Width, rect.Height * (visible / height));
-            if (!PrepareVideoImageLocked(strips[band], band, visible, bandRect, output))
+            if (!PrepareVideoImageLocked(strips[band], firstSlot + band, visible, bandRect, output))
             {
                 return false;
             }

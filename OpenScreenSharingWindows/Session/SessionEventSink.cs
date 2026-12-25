@@ -10,7 +10,7 @@ internal sealed class SessionEventSink
     private readonly Lock _gate = new();
     private readonly SessionController _controller;
     private readonly DisplayPipeline _pipeline;
-    private readonly VideoDecoder _decoder;
+    private readonly VideoDecoder[] _decoders;
 
     private bool _detached;
     private AudioPlayer? _audioPlayer;
@@ -20,11 +20,16 @@ internal sealed class SessionEventSink
     {
         _controller = controller;
         _pipeline = controller.Pipeline;
-        _decoder = new VideoDecoder(
-            output: DecodedVideo,
-            requestKeyframe: () => Session?.RequestKeyframe(),
-            unsupported: (hdr, error) => Post(() => _controller.VideoDecodingFailed(error, hdr)),
-            device: device);
+        _decoders = new VideoDecoder[controller.ShowsTwoDisplays ? 2 : 1];
+        for (int i = 0; i < _decoders.Length; i++)
+        {
+            int display = i;
+            _decoders[i] = new VideoDecoder(
+                output: frame => DecodedVideo(frame, display),
+                requestKeyframe: () => Session?.RequestKeyframe(display),
+                unsupported: (hdr, error) => Post(() => _controller.VideoDecodingFailed(error, hdr)),
+                device: device);
+        }
     }
 
     public LibsharingSession? Session { get; set; }
@@ -46,7 +51,10 @@ internal sealed class SessionEventSink
         {
             if (!_detached)
             {
-                _decoder.SetDevice(device);
+                foreach (VideoDecoder decoder in _decoders)
+                {
+                    decoder.SetDevice(device);
+                }
             }
         }
     }
@@ -61,7 +69,10 @@ internal sealed class SessionEventSink
             _audioPlayer = null;
         }
         player?.Dispose();
-        _decoder.Dispose();
+        foreach (VideoDecoder decoder in _decoders)
+        {
+            decoder.Dispose();
+        }
     }
 
     private void Post(Action action)
@@ -105,6 +116,14 @@ internal sealed class SessionEventSink
                 _pipeline.BeginVideo();
             }
         }
+        if (video && _decoders.Length > 1)
+        {
+            // Both pictures were dropped, and a display on which nothing moves sends no new one by itself.
+            for (int display = 0; display < _decoders.Length; display++)
+            {
+                Session?.RequestKeyframe(display);
+            }
+        }
         Post(() => _controller.HandleScreenChanged(width, height, video, resized: true));
         return framebuffer;
     }
@@ -140,11 +159,11 @@ internal sealed class SessionEventSink
         (int Width, int Height) size = default;
         lock (_gate)
         {
-            if (_detached)
+            if (_detached || format.Display >= _decoders.Length)
             {
                 return;
             }
-            _decoder.SetFormat(format);
+            _decoders[format.Display].SetFormat(format);
             started = !_isVideo;
             _isVideo = true;
             if (started)
@@ -169,7 +188,10 @@ internal sealed class SessionEventSink
             {
                 return;
             }
-            _decoder.Reset();
+            foreach (VideoDecoder decoder in _decoders)
+            {
+                decoder.Reset();
+            }
             _isVideo = false;
             player = _audioPlayer;
             _audioPlayer = null;
@@ -189,13 +211,13 @@ internal sealed class SessionEventSink
 
     public void VideoReceived(VideoAccessUnit unit)
     {
-        if (!IsDetached)
+        if (!IsDetached && unit.Display < _decoders.Length)
         {
-            _decoder.Decode(unit);
+            _decoders[unit.Display].Decode(unit);
         }
     }
 
-    private void DecodedVideo(DecodedVideoFrame frame)
+    private void DecodedVideo(DecodedVideoFrame frame, int display)
     {
         var timing = frame.Timing;
         lock (_gate)
@@ -203,6 +225,11 @@ internal sealed class SessionEventSink
             if (_detached)
             {
                 frame.Release();
+                return;
+            }
+            if (display != 0)
+            {
+                _pipeline.SetSecondVideoFrame(frame);
                 return;
             }
             _controller.DebugInfo.VideoDecoded(frame);

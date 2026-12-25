@@ -11,6 +11,7 @@ type Sink interface {
 }
 
 type VideoFormat struct {
+	Display       int
 	Codec         Codec
 	ParameterSets [][]byte
 	Bands         int
@@ -19,7 +20,24 @@ type VideoFormat struct {
 	Color         Color
 }
 
+// displaySink marks what one video leg delivers with its display.
+type displaySink struct {
+	Sink
+	display int
+}
+
+func (s displaySink) VideoFormat(format VideoFormat) {
+	format.Display = s.display
+	s.Sink.VideoFormat(format)
+}
+
+func (s displaySink) VideoAccessUnit(unit VideoAccessUnit) {
+	unit.Display = s.display
+	s.Sink.VideoAccessUnit(unit)
+}
+
 type VideoAccessUnit struct {
+	Display       int
 	Data          []byte
 	Timestamp     int64
 	ClockRate     int

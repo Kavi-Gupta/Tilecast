@@ -73,7 +73,7 @@ func (c *Client) SendPointer(x, y int, buttons uint8, clickCount int) error {
 	c.buttons = buttons
 	wireX, wireY := c.wirePositionLocked(x, y)
 	c.access.Unlock()
-	if motion {
+	if motion || clickCount < 2 {
 		clickCount = 0
 	}
 	message, err := c.pointerMessage(c.wireButtons(buttons), clickCount, wireX, wireY)
@@ -89,9 +89,21 @@ func (c *Client) SendPointer(x, y int, buttons uint8, clickCount int) error {
 // while clicks still arrive (iShareScreen, src/isharescreen/proxy/input.py).
 func (c *Client) pointerMessage(wireButtons uint8, clickCount, wireX, wireY int) ([]byte, error) {
 	if c.info.Accepts(ClientMessageEncryptedEvent) {
-		return encryptedPointerMessage(c.wrapKey, wireButtons, clickCount, wireX, wireY)
+		return encryptedPointerMessage(c.wrapKey, wireButtons, clickCount, wireX, wireY, c.sinceLastPointer())
 	}
 	return pointerEventMessage(wireButtons, wireX, wireY), nil
+}
+
+func (c *Client) sinceLastPointer() time.Duration {
+	c.access.Lock()
+	defer c.access.Unlock()
+	now := time.Now()
+	last := c.lastPointer
+	c.lastPointer = now
+	if last.IsZero() {
+		return 0
+	}
+	return now.Sub(last)
 }
 
 // screensharingd sends a drag's messages only to the viewer that sent the last encrypted or V2
@@ -108,13 +120,17 @@ func (c *Client) pointerMessage(wireButtons uint8, clickCount, wireX, wireY int)
 // (screensharingd sub_100036680 0x10003dfd8..0x10003dfe4, 0x10003f3fc..0x10003f40c and
 // 0x10003f548; ScreensharingAgent 756.36.5.2, UUID DA1CD9BA-97A1-3758-B425-00FA34B428A3,
 // sub_100024c78 0x100025050..0x1000250fc).
-func encryptedPointerMessage(key [16]byte, buttons uint8, clickCount, x, y int) ([]byte, error) {
+// Bytes 6-9 are the microseconds since the previous pointer event (rootshell-vnc,
+// AppleEncryptedInput.swift). With them the Mac counts clicks itself, so only a multi-click,
+// where the pointer may have moved slightly in between, carries a count.
+func encryptedPointerMessage(key [16]byte, buttons uint8, clickCount, x, y int, elapsed time.Duration) ([]byte, error) {
 	message := make([]byte, 18)
 	message[0] = ClientMessageEncryptedEvent
 	if clickCount > 0 {
 		message[1] = 1 | byte(min(clickCount, 7))<<1
 	}
 	block := message[2:]
+	binary.BigEndian.PutUint32(block[6:], uint32(min(elapsed.Microseconds(), math.MaxUint32)))
 	block[10] = 0xff
 	block[11] = buttons
 	binary.BigEndian.PutUint16(block[12:], clampUint16(x))

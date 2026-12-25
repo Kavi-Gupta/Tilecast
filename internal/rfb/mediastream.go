@@ -20,6 +20,7 @@ type mediaSession struct {
 	unanswered      bool
 	reoffer         bool
 	portsSeen       bool
+	displaySelected bool
 	ports           media.Ports
 	videoArrived    atomic.Bool
 	suppressStopped atomic.Bool
@@ -111,6 +112,9 @@ func (c *Client) startMediaSessionLocked(offer *media.Offer, sink media.Sink) (*
 	c.access.Unlock()
 	remote := c.conn.RemoteAddr().(*net.TCPAddr).AddrPort().Addr()
 	local := c.conn.LocalAddr().(*net.TCPAddr).AddrPort().Addr()
+	c.access.Lock()
+	offer.SetTwoDisplays(c.virtualDisplay != nil && c.virtualDisplay.count > 1)
+	c.access.Unlock()
 	session := &mediaSession{offer: offer, sink: sink, starting: true}
 	session.stream = media.NewStream(media.StreamConfig{
 		Offer: offer, Remote: remote, Local: local,
@@ -118,7 +122,7 @@ func (c *Client) startMediaSessionLocked(offer *media.Offer, sink media.Sink) (*
 		Restart: func() bool {
 			c.access.Lock()
 			defer c.access.Unlock()
-			if c.media != session || c.virtualDisplay == nil {
+			if c.media != session || c.virtualDisplay == nil || c.virtualDisplay.count > 1 {
 				return false
 			}
 			c.logger.Warn("media stream is silent after the answer, reconfiguring the virtual display")
@@ -132,7 +136,7 @@ func (c *Client) startMediaSessionLocked(offer *media.Offer, sink media.Sink) (*
 	request, hdr := c.virtualDisplay, c.hdr
 	c.access.Unlock()
 	err := c.SetMediaStream(true)
-	if err == nil && restarted && request != nil {
+	if err == nil && restarted && request != nil && request.count == 1 {
 		err = c.outbox.Push(c.displayConfiguration(*request, hdr), false)
 	}
 	if err != nil {
@@ -255,6 +259,10 @@ func (c *Client) receiveMediaStream() error {
 	}
 	if sendOffer {
 		c.sizeOfferForDisplay(session.offer)
+		err = c.selectMainDisplay(session)
+		if err != nil {
+			return err
+		}
 		c.access.Lock()
 		defer c.access.Unlock()
 		if c.media != session {
@@ -263,6 +271,24 @@ func (c *Client) receiveMediaStream() error {
 		return c.outbox.Push(session.offer.Message(), false)
 	}
 	return nil
+}
+
+// Without a virtual display the video shows the Mac's main display whatever is selected, while the
+// selected display is the one that pointer positions count from (rootshell-vnc cbf55eb, 362ba01).
+func (c *Client) selectMainDisplay(session *mediaSession) error {
+	c.access.Lock()
+	defer c.access.Unlock()
+	if session.displaySelected || c.virtualDisplay != nil || c.layout == nil || len(c.layout.Displays) < 2 {
+		return nil
+	}
+	session.displaySelected = true
+	display := c.layout.Displays[0]
+	if index := slices.IndexFunc(c.layout.Displays, func(candidate Display) bool {
+		return candidate.Flags&DisplayFlagMain != 0
+	}); index >= 0 {
+		display = c.layout.Displays[index]
+	}
+	return c.outbox.Push(setDisplayMessage(display.ID), false)
 }
 
 func (c *Client) sizeOfferForDisplay(offer *media.Offer) {

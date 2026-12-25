@@ -121,7 +121,7 @@ internal static class SessionCommandMenus
                 MenuFlyoutItem item = command.IsToggle()
                     ? new ToggleMenuFlyoutItem { IsChecked = command.IsSelected(controller) }
                     : new MenuFlyoutItem();
-                item.Text = command.Title(controller);
+                item.Text = command.TitleWithReason(controller);
                 item.Icon = AppIcons.Create(command.Glyph(controller));
                 item.Click += (_, _) => command.Perform(controller);
                 items.Add(item);
@@ -138,6 +138,20 @@ internal static class SessionCommandMenus
 
     private static void AddDisplayItems(IList<MenuFlyoutItemBase> items, SessionController controller, bool inOwnMenu)
     {
+        if (controller.UsesHighPerformance)
+        {
+            foreach (var displays in Enum.GetValues<HighPerformanceDisplays>())
+            {
+                var choice = new ToggleMenuFlyoutItem
+                {
+                    Text = displays.Title(),
+                    IsChecked = controller.HighPerformanceDisplays == displays,
+                };
+                choice.Click += (_, _) => controller.SetHighPerformanceDisplays(displays);
+                items.Add(choice);
+            }
+            return;
+        }
         foreach (var display in controller.Displays)
         {
             var selection = new DisplaySelection.Display(display.Id);
@@ -261,7 +275,7 @@ public sealed partial class SessionCommandItem(
 
     public string Title => Command.Title(controller);
 
-    public string ToolTip => Command.Title();
+    public string ToolTip => Command.TitleWithReason(controller);
 
     public string Glyph => Command.Glyph(controller);
 

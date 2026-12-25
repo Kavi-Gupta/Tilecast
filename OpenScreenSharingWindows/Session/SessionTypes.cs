@@ -76,7 +76,13 @@ public sealed record RemoteDisplay(
     int Width,
     int Height,
     bool IsMain,
-    bool IsVirtual);
+    bool IsVirtual)
+{
+    public PixelRect Area { get; init; }
+}
+
+// Pixels of the remote framebuffer.
+public readonly record struct PixelRect(int X, int Y, int Width, int Height);
 
 public enum MediaFailureKind
 {

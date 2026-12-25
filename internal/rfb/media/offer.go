@@ -37,6 +37,7 @@ const (
 
 	mediaStreamMessageVersion = 3
 	messageFlagFrameRate60    = 1 << 0
+	messageFlagSecondRate60   = 1 << 1
 	messageFlagNoCursor       = 1 << 2
 
 	accessNetworkTypeViewer = 1
@@ -156,6 +157,12 @@ type Offer struct {
 	audioReceive      [masterKeyLength]byte
 	videoSend         [masterKeyLength]byte
 	videoReceive      [masterKeyLength]byte
+	video2CallID      string
+	video2Send        [masterKeyLength]byte
+	video2Receive     [masterKeyLength]byte
+	video2SSRC        uint32
+	twoDisplays       bool
+	secondVideo       atomic.Bool
 	audioSSRC         uint32
 	videoSSRC         uint32
 	hdr               atomic.Bool
@@ -183,6 +190,7 @@ func NewOffer(options OfferOptions) (*Offer, error) {
 	for _, buffer := range [][]byte{
 		offer.sessionID[:], offer.audioSend[:], offer.audioReceive[:],
 		offer.videoSend[:], offer.videoReceive[:],
+		offer.video2Send[:], offer.video2Receive[:],
 	} {
 		_, err := rand.Read(buffer)
 		if err != nil {
@@ -190,7 +198,7 @@ func NewOffer(options OfferOptions) (*Offer, error) {
 		}
 	}
 	setUUIDVersion4(&offer.sessionID)
-	for _, callID := range []*string{&offer.audioCallID, &offer.videoCallID} {
+	for _, callID := range []*string{&offer.audioCallID, &offer.videoCallID, &offer.video2CallID} {
 		var id [16]byte
 		_, err := rand.Read(id[:])
 		if err != nil {
@@ -201,6 +209,7 @@ func NewOffer(options OfferOptions) (*Offer, error) {
 	}
 	offer.audioSSRC = randomSSRC()
 	offer.videoSSRC = randomSSRC()
+	offer.video2SSRC = randomSSRC()
 	return offer, nil
 }
 
@@ -211,6 +220,11 @@ func setUUIDVersion4(id *[16]byte) {
 
 func uuidString(id [16]byte) string {
 	return strings.ToUpper(fmt.Sprintf("%x-%x-%x-%x-%x", id[0:4], id[4:6], id[6:8], id[8:10], id[10:16]))
+}
+
+// SetTwoDisplays is called before the stream starts.
+func (o *Offer) SetTwoDisplays(enabled bool) {
+	o.twoDisplays = enabled
 }
 
 func (o *Offer) UpdateVideoDimensions(width, height int) {
@@ -234,7 +248,11 @@ func Supports60FPS(decoderMaxPixelRate int64, width, height int) bool {
 
 func (o *Offer) requests60FPS() bool {
 	dimensions := o.decoderDimensions.Load()
-	return Supports60FPS(o.options.DecoderMaxPixelRate, int(dimensions>>32), int(dimensions&0xffffffff))
+	width, height := int(dimensions>>32), int(dimensions&0xffffffff)
+	if o.secondVideo.Load() {
+		width *= 2
+	}
+	return Supports60FPS(o.options.DecoderMaxPixelRate, width, height)
 }
 
 func randomSSRC() uint32 {
@@ -266,7 +284,12 @@ func (o *Offer) Message() []byte {
 		audioMode = negotiatorModeRemoteMic
 	}
 	audioOffer := o.streamOffer(audioMode, o.audioCallID, o.audioBlob(created))
-	videoOffer := o.streamOffer(int64(o.options.VideoMode), o.videoCallID, o.videoBlob(created))
+	videoOffer := o.streamOffer(int64(o.options.VideoMode), o.videoCallID, o.videoBlob(created, o.videoSSRC))
+	second := o.secondVideo.Load()
+	var video2Offer []byte
+	if second {
+		video2Offer = o.streamOffer(int64(o.options.VideoMode), o.video2CallID, o.videoBlob(created, o.video2SSRC))
+	}
 	// ScreenSharing _RFBMediaStreamServerConfiguration writes version 3, lengths
 	// at 0x0a/0x0c/0x0e, UUID at 0x14, 46-byte audio keys at 0x24/0x52, audio blob
 	// at 0x80, then two 46-byte video keys and the video blob; flag bits 0/2
@@ -283,10 +306,14 @@ func (o *Offer) Message() []byte {
 	flags := uint32(messageFlagNoCursor)
 	if o.requests60FPS() {
 		flags |= messageFlagFrameRate60
+		if second {
+			flags |= messageFlagSecondRate60
+		}
 	}
 	binary.BigEndian.PutUint32(message[6:], flags)
 	binary.BigEndian.PutUint16(message[0x0a:], uint16(len(audioOffer)))
 	binary.BigEndian.PutUint16(message[0x0c:], uint16(len(videoOffer)))
+	binary.BigEndian.PutUint16(message[0x0e:], uint16(len(video2Offer)))
 	copy(message[0x14:], o.sessionID[:])
 	copy(message[0x24:], o.audioSend[:])
 	copy(message[0x52:], o.audioReceive[:])
@@ -294,6 +321,11 @@ func (o *Offer) Message() []byte {
 	message = append(message, o.videoSend[:]...)
 	message = append(message, o.videoReceive[:]...)
 	message = append(message, videoOffer...)
+	if second {
+		message = append(message, o.video2Send[:]...)
+		message = append(message, o.video2Receive[:]...)
+		message = append(message, video2Offer...)
+	}
 	binary.BigEndian.PutUint16(message[2:], uint16(len(message)-4))
 	return message
 }
@@ -365,9 +397,9 @@ func (o *Offer) audioBlob(created uint64) []byte {
 	return blob.encode()
 }
 
-func (o *Offer) videoBlob(created uint64) []byte {
+func (o *Offer) videoBlob(created uint64, ssrc uint32) []byte {
 	var stream protoMessage
-	stream.addUint(1, uint64(o.videoSSRC))
+	stream.addUint(1, uint64(ssrc))
 	stream.addUint(2, 0)
 	for _, codec := range []Codec{CodecH264, CodecHEVC} {
 		if !slices.Contains(o.options.Codecs, codec) {

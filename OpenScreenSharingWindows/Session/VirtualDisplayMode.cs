@@ -51,6 +51,25 @@ public readonly record struct VirtualDisplayMode(int Width, int Height, int Dens
             ? Math.Max(mode.PixelWidth, mode.PixelHeight)
             : 0;
 
+    // Apple's viewer asks for two displays of 1920x1080 points. A Mac refuses more than 3840x2160
+    // pixels for each, so other shapes stay inside that.
+    public static VirtualDisplayMode OneOfTwo(Size screen, int widthMultiple)
+    {
+        const int width = 1920;
+        const int height = 1080;
+        var mode = new VirtualDisplayMode(width, height, 2);
+        if (screen.Width >= 1 && screen.Height >= 1)
+        {
+            var scale = Math.Min(width / screen.Width, height / screen.Height);
+            mode = mode with
+            {
+                Width = Math.Max((int)MinimumLongSide, (int)Math.Round(screen.Width * scale)),
+                Height = Math.Max((int)MinimumShortSide, (int)Math.Round(screen.Height * scale)),
+            };
+        }
+        return mode.AlignedToWidthMultiple(widthMultiple);
+    }
+
     public VirtualDisplayMode AlignedToWidthMultiple(int multiple)
     {
         var width = Width;

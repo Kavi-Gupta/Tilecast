@@ -21,6 +21,7 @@ public static class SessionCommands
         nameof(SessionController.CanLockPointer),
         nameof(SessionController.Displays),
         nameof(SessionController.UsesHighPerformance),
+        nameof(SessionController.HighPerformanceDisplays),
         nameof(SessionController.PictureMatchesWindow),
         nameof(SessionController.SupportsHdr),
         nameof(SessionController.CanUseHdr),
@@ -157,11 +158,12 @@ public static class SessionCommands
             SessionCommand.Quality => !controller.UsesHighPerformance && Offers(SessionCapabilities.Quality),
             SessionCommand.Audio => controller.UsesHighPerformance || capabilities.HasFlag(SessionCapabilities.Audio),
             SessionCommand.SendAudio => controller.Route.RemoteProtocol == RemoteProtocol.Rdp,
-            SessionCommand.Displays => controller.Displays.Count > 1 && !controller.UsesHighPerformance,
+            SessionCommand.Displays => controller.UsesHighPerformance
+                ? Offers(SessionCapabilities.VirtualDisplay)
+                : controller.Displays.Count > 1,
             SessionCommand.Resolution => controller.WantsVirtualDisplay && Offers(SessionCapabilities.VirtualDisplay),
             SessionCommand.Hdr => controller.UsesHighPerformance &&
-                                  Offers(SessionCapabilities.HighPerformance) &&
-                                  controller.SupportsHdr,
+                                  Offers(SessionCapabilities.HighPerformance),
             SessionCommand.Observe => Offers(SessionCapabilities.Control) && Offers(SessionCapabilities.Observe),
             SessionCommand.PointerLock or SessionCommand.QuickInput => Offers(SessionCapabilities.Control),
             SessionCommand.NativeTouch => capabilities.HasFlag(SessionCapabilities.Touch),
@@ -208,6 +210,19 @@ public static class SessionCommands
         command != SessionCommand.Scale ? command.Title()
         : controller.ScaleMode == ScaleMode.Fit ? L.Tr("Zoom to Actual Size")
         : L.Tr("Zoom to Fit");
+
+    public static string TitleWithReason(this SessionCommand command, SessionController controller) =>
+        command == SessionCommand.Hdr && !command.IsEnabled(controller) && controller.HdrUnavailableReason is { } reason
+            ? L.Tr("{0}: {1}", command.Title(), reason)
+            : command.Title(controller);
+
+    public static string Title(this HighPerformanceDisplays displays) =>
+        displays switch
+        {
+            HighPerformanceDisplays.TwoVirtual => L.Tr("Two Virtual Displays"),
+            HighPerformanceDisplays.MacDisplay => L.Tr("Mac’s Own Display"),
+            _ => L.Tr("One Virtual Display"),
+        };
 
     public static string Glyph(this SessionCommand command, SessionController controller) =>
         command == SessionCommand.Scale && controller.ScaleMode != ScaleMode.Fit ? AppIcons.ArrowFit : command.Glyph();

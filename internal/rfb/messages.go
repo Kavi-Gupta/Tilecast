@@ -170,7 +170,12 @@ func CheckVirtualDisplay(width, height int, density float64) error {
 // UUID DA1CD9BA-97A1-3758-B425-00FA34B428A3,
 // -[SSAgentVirtualDisplay initVirtualDisplay:displayInfo:blankScreen:dynamicResolution:]
 // 0x1000025b0..0x1000025b4, 0x1000026f8..0x10000274c).
-func virtualDisplayMessage(width, height int, density float64, maximumWidth, maximumHeight int, refreshRate float64, hdr bool) []byte {
+//
+// With two displays Apple's viewer sends two equal records without the dynamic resolution flag
+// and never sends them again. A mode index past the one-mode list, the flag, and sending them
+// after the video had started made macOS 27 reset the connection (rootshell-vnc,
+// AppleTwoVirtualDisplays.swift).
+func virtualDisplayMessage(count, width, height int, density float64, maximumWidth, maximumHeight int, refreshRate float64, hdr bool) []byte {
 	pixelWidth := int(float64(width) * density)
 	pixelHeight := int(float64(height) * density)
 	maximumWidth = max(min(maximumWidth, VirtualDisplayLargestSide), pixelWidth)
@@ -180,11 +185,11 @@ func virtualDisplayMessage(width, height int, density float64, maximumWidth, max
 		modeSize       = 0x1c
 	)
 	body := binary.BigEndian.AppendUint16(nil, 1)
-	body = binary.BigEndian.AppendUint16(body, 1)
+	body = binary.BigEndian.AppendUint16(body, uint16(count))
 	body = binary.BigEndian.AppendUint32(body, 0)
 	descriptor := binary.BigEndian.AppendUint16(nil, descriptorHead+modeSize)
 	descriptor = append(descriptor, make([]byte, 0x7a-2)...)
-	descriptor = binary.BigEndian.AppendUint32(descriptor, 1)
+	descriptor = binary.BigEndian.AppendUint32(descriptor, uint32(boolByte(count == 1)))
 	descriptor = binary.BigEndian.AppendUint32(descriptor, 4)
 	millimetres := func(points int) uint32 {
 		return math.Float32bits(float32(points) / 132 * 25.4)
@@ -203,7 +208,9 @@ func virtualDisplayMessage(width, height int, density float64, maximumWidth, max
 	descriptor = binary.BigEndian.AppendUint32(descriptor, uint32(height))
 	descriptor = binary.BigEndian.AppendUint64(descriptor, math.Float64bits(refreshRate))
 	descriptor = binary.BigEndian.AppendUint32(descriptor, uint32(boolByte(hdr)))
-	body = append(body, descriptor...)
+	for range count {
+		body = append(body, descriptor...)
+	}
 	message := []byte{ClientMessageVirtualDisplay, 0}
 	message = binary.BigEndian.AppendUint16(message, uint16(len(body)))
 	return append(message, body...)

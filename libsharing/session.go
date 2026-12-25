@@ -141,7 +141,12 @@ func (r rfbRemote) serverInfo() ServerInfo {
 
 func (r rfbRemote) apply(setup sessionSetup) {
 	info := r.serverInfo()
-	if display := setup.display; display != nil && info.SupportsVirtualDisplay {
+	if display := setup.display; display != nil && display.two && info.SupportsVirtualDisplay {
+		err := r.SetTwoVirtualDisplays(int(display.width), int(display.height), display.density)
+		if err != nil {
+			r.Logger().Warn("ask for two virtual displays", "error", err)
+		}
+	} else if display != nil && info.SupportsVirtualDisplay {
 		err := r.Client.SetVirtualDisplay(int(display.width), int(display.height), display.density, int(display.maximumWidth), int(display.maximumHeight))
 		if err != nil {
 			r.Logger().Warn("apply the virtual display requested before connecting", "error", err)
@@ -350,6 +355,7 @@ type sessionSetup struct {
 }
 
 type virtualDisplay struct {
+	two           bool
 	width         int32
 	height        int32
 	density       float64
@@ -751,6 +757,24 @@ func (s *Session) SetVirtualDisplay(width int32, height int32, density float64, 
 		return E.New("not connected")
 	}
 	return client.SetVirtualDisplay(int(width), int(height), density, int(maximumWidth), int(maximumHeight))
+}
+
+// SetTwoVirtualDisplays has an effect only before Connect.
+func (s *Session) SetTwoVirtualDisplays(width int32, height int32, density float64) error {
+	if s.options.Protocol != ProtocolRFB {
+		return E.New("two virtual displays are not supported over RDP")
+	}
+	err := rfb.CheckVirtualDisplay(int(width), int(height), density)
+	if err != nil {
+		return err
+	}
+	_, kept := s.pending(func(setup *sessionSetup) {
+		setup.display = &virtualDisplay{two: true, width: width, height: height, density: density}
+	})
+	if !kept {
+		return E.New("two virtual displays can be asked for only while connecting")
+	}
+	return nil
 }
 
 func (s *Session) DisplayWidthMultiple() int32 {

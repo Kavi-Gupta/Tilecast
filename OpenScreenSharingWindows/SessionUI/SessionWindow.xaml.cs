@@ -198,12 +198,36 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
 
     private void AlignToMonitor()
     {
-        var target = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).OuterBounds;
+        var target = FullScreenBounds();
         if (AppWindow.Position.X != target.X || AppWindow.Position.Y != target.Y ||
             AppWindow.Size.Width != target.Width || AppWindow.Size.Height != target.Height)
         {
             Win32.SetWindowPos(_hwnd, 0, target.X, target.Y, target.Width, target.Height, SwpNoZOrder | SwpNoActivate | SwpNoOwnerZOrder);
         }
+    }
+
+    // Two remote displays side by side fill this monitor and the one next to it.
+    private RectInt32 FullScreenBounds()
+    {
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).OuterBounds;
+        if (!Controller.ShowsTwoDisplays)
+        {
+            return area;
+        }
+        // Enumerating DisplayArea.FindAll() with foreach fails in some Windows App SDK versions.
+        var all = DisplayArea.FindAll();
+        for (var i = 0; i < all.Count; i++)
+        {
+            var other = all[i].OuterBounds;
+            var overlaps = other.Y < area.Y + area.Height && area.Y < other.Y + other.Height;
+            if (overlaps && (other.X == area.X + area.Width || other.X + other.Width == area.X))
+            {
+                var top = Math.Min(area.Y, other.Y);
+                var bottom = Math.Max(area.Y + area.Height, other.Y + other.Height);
+                return new RectInt32(Math.Min(area.X, other.X), top, area.Width + other.Width, bottom - top);
+            }
+        }
+        return area;
     }
 
     private void MarkFullscreenWindow(bool fullScreen)
@@ -720,10 +744,12 @@ public sealed partial class SessionWindow : Window, ISessionToolbarActions
             case >= ShortcutAction.Display1 and <= ShortcutAction.Display8:
                 var index = action - ShortcutAction.Display1;
                 return Run(
-                    SessionCommand.Displays.IsAvailable(Controller) && index < Controller.Displays.Count,
+                    !Controller.UsesHighPerformance && SessionCommand.Displays.IsAvailable(Controller) && index < Controller.Displays.Count,
                     () => Controller.SelectDisplay(new DisplaySelection.Display(Controller.Displays[index].Id)));
             case ShortcutAction.AllDisplays:
-                return Run(SessionCommand.Displays.IsAvailable(Controller), () => Controller.SelectDisplay(new DisplaySelection.All()));
+                return Run(
+                    !Controller.UsesHighPerformance && SessionCommand.Displays.IsAvailable(Controller),
+                    () => Controller.SelectDisplay(new DisplaySelection.All()));
             case ShortcutAction.AdaptiveQuality:
             case ShortcutAction.FullQuality:
                 return Run(

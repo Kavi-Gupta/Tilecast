@@ -11,4 +11,5 @@ public sealed record VideoAccessUnit(
     int ChangedBands,
     bool Discontinuity,
     double Arrival,
-    double? Composed);
+    double? Composed,
+    int Display = 0);

@@ -92,22 +92,19 @@ type Stream struct {
 	ports    *Ports
 	answer   *Answer
 	video    *leg
+	video2   *leg
 	audio    *leg
 	stopOnce sync.Once
 	done     chan struct{}
 	wg       sync.WaitGroup
-	keyframe chan struct{}
 
-	rate                rateFeedback
-	lastKeyframeRequest time.Time
-	refusedAt           time.Time
-	answeredAt          time.Time
-	restarts            int
-	restartExpected     bool
-	displaysAsleep      bool
-	stats               StreamStats
-	receiveRTCP         []byte
-	feedbackRTCP        []byte
+	refusedAt       time.Time
+	answeredAt      time.Time
+	restarts        int
+	restartExpected bool
+	displaysAsleep  bool
+	stats           StreamStats
+	feedbackRTCP    []byte
 }
 
 type leg struct {
@@ -123,16 +120,22 @@ type leg struct {
 	clock       senderClock
 	lastHeardAt time.Time
 	heard       bool
+
+	// Used by video legs only.
+	display             int
+	keyframe            chan struct{}
+	rate                rateFeedback
+	lastKeyframeRequest time.Time
+	receiveRTCP         []byte
+	packets             uint64
 }
 
 func NewStream(config StreamConfig) *Stream {
 	config.Remote = config.Remote.Unmap()
 	config.Local = config.Local.Unmap()
 	return &Stream{
-		config:   config,
-		done:     make(chan struct{}),
-		keyframe: make(chan struct{}, 1),
-		rate:     newRateFeedback(time.Now()),
+		config: config,
+		done:   make(chan struct{}),
 	}
 }
 
@@ -146,7 +149,9 @@ func (s *Stream) HandleRectangle(payload []byte) error {
 			s.access.Lock()
 			s.answer = message
 			s.stats.Answer = *message
-			s.rate.restart()
+			for _, video := range s.videoLegsLocked() {
+				video.rate.restart()
+			}
 			s.stats.OneWayDelay = 0
 			s.awaitPacketsLocked()
 			s.answeredAt = time.Now()
@@ -163,6 +168,8 @@ func (s *Stream) HandleRectangle(payload []byte) error {
 
 func (s *Stream) handlePorts(ports *Ports) error {
 	s.config.Offer.hdr.Store(ports.Video.HDR)
+	second := s.config.Offer.twoDisplays && ports.Video2.Enabled && ports.Video2.Port != 0
+	s.config.Offer.secondVideo.Store(second)
 	s.access.Lock()
 	defer s.access.Unlock()
 	s.stats.Ports = *ports
@@ -172,38 +179,74 @@ func (s *Stream) handlePorts(ports *Ports) error {
 	if !ports.Video.Enabled || ports.Video.Port == 0 {
 		return E.New("media: server did not enable the video leg (enabled ", ports.Video.Enabled, ", port ", ports.Video.Port, ")")
 	}
-	if s.ports != nil && s.ports.Video.Port == ports.Video.Port && s.ports.Audio.Port == ports.Audio.Port {
+	if s.ports != nil && s.ports.Video.Port == ports.Video.Port && s.ports.Audio.Port == ports.Audio.Port &&
+		(s.video2 != nil) == second && (!second || s.ports.Video2.Port == ports.Video2.Port) {
 		s.ports = ports
 		s.restartExpected = false
 		s.awaitPacketsLocked()
 		return nil
 	}
 	if s.ports != nil {
-		return E.New("media: server moved the media ports from video ", s.ports.Video.Port, " and audio ", s.ports.Audio.Port,
-			" to video ", ports.Video.Port, " and audio ", ports.Audio.Port)
+		return E.New("media: server moved the media ports from video ", s.ports.Video.Port, " and ", s.ports.Video2.Port, " and audio ", s.ports.Audio.Port,
+			" to video ", ports.Video.Port, " and ", ports.Video2.Port, " and audio ", ports.Audio.Port)
 	}
 	offer := s.config.Offer
 	video, err := s.openLeg(ports.Video.Port, offer.videoSend[:], offer.videoReceive[:], offer.videoSSRC, videoReceiveBuffer, readBatchSize)
 	if err != nil {
 		return err
 	}
+	var video2 *leg
+	if second {
+		video2, err = s.openLeg(ports.Video2.Port, offer.video2Send[:], offer.video2Receive[:], offer.video2SSRC, videoReceiveBuffer, readBatchSize)
+		if err != nil {
+			_ = video.conn.Close()
+			return err
+		}
+		video2.display = 1
+	}
 	var audio *leg
 	if ports.Audio.Enabled && ports.Audio.Port != 0 {
 		audio, err = s.openLeg(ports.Audio.Port, offer.audioSend[:], offer.audioReceive[:], offer.audioSSRC, audioReceiveBuffer, 1)
 		if err != nil {
 			_ = video.conn.Close()
+			if video2 != nil {
+				_ = video2.conn.Close()
+			}
 			return err
 		}
 	}
 	s.ports = ports
 	s.video = video
+	s.video2 = video2
 	s.audio = audio
 	s.wg.Go(func() { s.receiveVideo(video) })
+	if video2 != nil {
+		s.wg.Go(func() { s.receiveVideo(video2) })
+	}
 	s.wg.Go(s.feedback)
 	if audio != nil {
 		s.wg.Go(func() { s.receiveAudio(audio) })
 	}
 	return nil
+}
+
+func (s *Stream) videoLegsLocked() []*leg {
+	switch {
+	case s.video == nil:
+		return nil
+	case s.video2 == nil:
+		return []*leg{s.video}
+	default:
+		return []*leg{s.video, s.video2}
+	}
+}
+
+func (s *Stream) legsLocked() []*leg {
+	legs := s.videoLegsLocked()
+	if s.audio != nil {
+		legs = append(legs, s.audio)
+	}
+	return legs
 }
 
 func (s *Stream) openLeg(port uint16, sendKey []byte, receiveKey []byte, localSSRC uint32, buffer int, batch int) (*leg, error) {
@@ -226,6 +269,8 @@ func (s *Stream) openLeg(port uint16, sendKey []byte, receiveKey []byte, localSS
 		sender:      newSRTCPSender(sendKey),
 		sources:     make(map[uint32]*receptionStats),
 		lastHeardAt: time.Now(),
+		keyframe:    make(chan struct{}, 1),
+		rate:        newRateFeedback(time.Now()),
 	}, nil
 }
 
@@ -287,10 +332,8 @@ func (s *Stream) refused(target *leg, err error) bool {
 func (s *Stream) awaitPacketsLocked() {
 	s.refusedAt = time.Time{}
 	s.answeredAt = time.Time{}
-	for _, target := range []*leg{s.video, s.audio} {
-		if target != nil {
-			target.heard = false
-		}
+	for _, target := range s.legsLocked() {
+		target.heard = false
 	}
 }
 
@@ -314,9 +357,15 @@ func (s *Stream) SetDisplaysAsleep(asleep bool) {
 	s.awaitPacketsLocked()
 }
 
-func (s *Stream) RequestKeyframe() {
+func (s *Stream) RequestKeyframe(display int) {
+	s.access.Lock()
+	legs := s.videoLegsLocked()
+	s.access.Unlock()
+	if display < 0 || display >= len(legs) {
+		return
+	}
 	select {
-	case s.keyframe <- struct{}{}:
+	case legs[display].keyframe <- struct{}{}:
 	default:
 	}
 }
@@ -345,6 +394,9 @@ func (s *Stream) Drain(closed time.Time) {
 		var heard time.Time
 		if video != nil {
 			heard = video.lastHeardAt
+			if s.video2 != nil && s.video2.lastHeardAt.After(heard) {
+				heard = s.video2.lastHeardAt
+			}
 		}
 		s.access.Unlock()
 		if video == nil {
@@ -368,13 +420,10 @@ func (s *Stream) stop(cause error) {
 	s.stopOnce.Do(func() {
 		s.access.Lock()
 		close(s.done)
-		video, audio := s.video, s.audio
+		legs := s.legsLocked()
 		s.access.Unlock()
-		if video != nil {
-			_ = video.conn.Close()
-		}
-		if audio != nil {
-			_ = audio.conn.Close()
+		for _, target := range legs {
+			_ = target.conn.Close()
 		}
 		go func() {
 			s.wg.Wait()
@@ -408,14 +457,14 @@ func (s *Stream) receiveVideo(video *leg) {
 		}
 		for index := range max(len(datagrams), 1) {
 			select {
-			case <-s.keyframe:
+			case <-video.keyframe:
 				if assembler != nil {
 					assembler.requestSync()
 				}
 				s.requestKeyframe(video, true)
 			default:
 			}
-			if s.applyVideoAnswer(assembler, &appliedAnswer, &unitsAtAnswer) {
+			if s.applyVideoAnswer(video, assembler, &appliedAnswer, &unitsAtAnswer) {
 				s.requestKeyframe(video, false)
 			}
 			if index < len(datagrams) && !datagrams[index].IsEmpty() {
@@ -428,30 +477,36 @@ func (s *Stream) receiveVideo(video *leg) {
 					return
 				}
 				if order, pending := assembler.takeAcknowledgment(); pending {
-					s.receiveRTCP = appendReferenceAcknowledgment(s.receiveRTCP[:0], video.localSSRC, order)
-					s.send(video, s.receiveRTCP)
+					video.receiveRTCP = appendReferenceAcknowledgment(video.receiveRTCP[:0], video.localSSRC, order)
+					s.send(video, video.receiveRTCP)
 				}
 				if assembler.wantsKeyframe() {
 					s.requestKeyframe(video, false)
 				}
 				s.access.Lock()
-				if s.answer == appliedAnswer && assembler.units > unitsAtAnswer {
-					s.rate.videoArrived = true
+				if s.answerLocked(video) == appliedAnswer && assembler.units > unitsAtAnswer {
+					video.rate.videoArrived = true
 				}
 				if !assembler.awaitingSync {
-					s.lastKeyframeRequest = time.Time{}
+					video.lastKeyframeRequest = time.Time{}
 				}
-				s.stats.VideoAccessUnitsReceived = assembler.received
-				s.stats.VideoAccessUnits = assembler.units
-				s.stats.VideoFrames = assembler.frames
-				s.stats.VideoLosses = assembler.losses
-				s.stats.VideoLatePackets = assembler.latePackets()
-				s.stats.VideoPlayoutDelay = time.Duration(assembler.playoutDelay)
+				if video.display == 0 {
+					s.stats.VideoAccessUnitsReceived = assembler.received
+					s.stats.VideoAccessUnits = assembler.units
+					s.stats.VideoFrames = assembler.frames
+					s.stats.VideoLosses = assembler.losses
+					s.stats.VideoLatePackets = assembler.latePackets()
+					s.stats.VideoPlayoutDelay = time.Duration(assembler.playoutDelay)
+				}
 				s.access.Unlock()
 			}
 		}
 		buf.ReleaseMulti(datagrams)
 		s.access.Lock()
+		if video.display != 0 {
+			s.access.Unlock()
+			continue
+		}
 		silent := !s.refusedAt.IsZero() && now.Sub(s.refusedAt) > restartLimit
 		unheard := !video.heard && !s.restartExpected && !s.displaysAsleep && !s.answeredAt.IsZero() && now.Sub(s.answeredAt) > restartLimit
 		if unheard {
@@ -467,9 +522,9 @@ func (s *Stream) receiveVideo(video *leg) {
 	}
 }
 
-func (s *Stream) applyVideoAnswer(assembler *videoAssembler, applied **Answer, unitsAtAnswer *uint64) (missedVideo bool) {
+func (s *Stream) applyVideoAnswer(video *leg, assembler *videoAssembler, applied **Answer, unitsAtAnswer *uint64) (missedVideo bool) {
 	s.access.Lock()
-	answer, packets := s.answer, s.stats.VideoPackets
+	answer, packets := s.answerLocked(video), video.packets
 	s.access.Unlock()
 	if answer == nil || answer == *applied {
 		return false
@@ -482,6 +537,13 @@ func (s *Stream) applyVideoAnswer(assembler *videoAssembler, applied **Answer, u
 	assembler.expectAnswer(answer)
 	*unitsAtAnswer = assembler.units
 	return false
+}
+
+func (s *Stream) answerLocked(video *leg) *Answer {
+	if video.display == 0 || s.answer == nil || s.answer.Second == nil {
+		return s.answer
+	}
+	return s.answer.Second
 }
 
 func (s *Stream) handleVideoDatagram(video *leg, assembler **videoAssembler, datagram []byte, now time.Time) {
@@ -505,11 +567,14 @@ func (s *Stream) handleVideoDatagram(video *leg, assembler **videoAssembler, dat
 	video.heard = true
 	s.refusedAt = time.Time{}
 	s.restarts = 0
+	video.packets++
 	s.stats.VideoPackets++
 	s.stats.VideoBytes += uint64(len(datagram))
 	s.stats.VideoPacketsExpected += uint64(video.source(packet.ssrc).record(packet.sequence, packet.timestamp, videoClockRate, now))
-	s.rate.record(packet.ssrc, packet.sequence, packet.timestamp, now)
-	s.stats.OneWayDelay = time.Duration(s.rate.delay.value * float64(time.Second))
+	video.rate.record(packet.ssrc, packet.sequence, packet.timestamp, now)
+	if video.display == 0 {
+		s.stats.OneWayDelay = time.Duration(video.rate.delay.value * float64(time.Second))
+	}
 	s.access.Unlock()
 	if *assembler == nil {
 		codec := codecForPayloadType(int(packet.payloadType))
@@ -526,7 +591,7 @@ func (s *Stream) handleVideoDatagram(video *leg, assembler **videoAssembler, dat
 		// -[VCMediaNegotiator negotiateTilesPerFrame:negotiatedSettings:] 0x1c08a32ec..0x1c08a3354).
 		bands := s.config.Offer.options.TilesPerFrame
 		s.access.Lock()
-		answer := s.answer
+		answer := s.answerLocked(video)
 		s.access.Unlock()
 		if answer != nil && answer.TilesPerFrame != 0 {
 			bands = answer.TilesPerFrame
@@ -534,7 +599,7 @@ func (s *Stream) handleVideoDatagram(video *leg, assembler **videoAssembler, dat
 		if bands > 1 && answer == nil {
 			return
 		}
-		*assembler = newVideoAssembler(codec, bands, s.config.Offer.options.ImmediatePlayout, s.config.Sink, &video.clock, func() {
+		*assembler = newVideoAssembler(codec, bands, s.config.Offer.options.ImmediatePlayout, displaySink{s.config.Sink, video.display}, &video.clock, func() {
 			s.requestKeyframe(video, false)
 		})
 		if answer != nil {
@@ -550,15 +615,15 @@ func (s *Stream) handleVideoDatagram(video *leg, assembler **videoAssembler, dat
 
 func (s *Stream) requestKeyframe(video *leg, immediate bool) {
 	s.access.Lock()
-	if !immediate && !s.lastKeyframeRequest.IsZero() && time.Since(s.lastKeyframeRequest) < keyframeInterval {
+	if !immediate && !video.lastKeyframeRequest.IsZero() && time.Since(video.lastKeyframeRequest) < keyframeInterval {
 		s.access.Unlock()
 		return
 	}
-	s.lastKeyframeRequest = time.Now()
+	video.lastKeyframeRequest = time.Now()
 	s.stats.KeyframeRequests++
-	s.receiveRTCP = appendKeyframeRequest(s.receiveRTCP[:0], video.localSSRC, video.sources, s.lastKeyframeRequest)
+	video.receiveRTCP = appendKeyframeRequest(video.receiveRTCP[:0], video.localSSRC, video.sources, video.lastKeyframeRequest)
 	s.access.Unlock()
-	s.send(video, s.receiveRTCP)
+	s.send(video, video.receiveRTCP)
 }
 
 func (s *Stream) handleReports(target *leg, datagram []byte, now time.Time) bool {
@@ -640,12 +705,17 @@ func (s *Stream) feedback() {
 		case <-s.done:
 			return
 		case now := <-rateTicker.C:
-			var report bool
 			s.access.Lock()
-			s.feedbackRTCP, report = s.rate.appendReport(s.feedbackRTCP[:0], s.video.localSSRC, now)
+			videos := s.videoLegsLocked()
 			s.access.Unlock()
-			if report {
-				s.send(s.video, s.feedbackRTCP)
+			for _, video := range videos {
+				var report bool
+				s.access.Lock()
+				s.feedbackRTCP, report = video.rate.appendReport(s.feedbackRTCP[:0], video.localSSRC, now)
+				s.access.Unlock()
+				if report {
+					s.send(video, s.feedbackRTCP)
+				}
 			}
 			if now.Sub(lastReport) >= reportInterval {
 				lastReport = now
@@ -657,10 +727,10 @@ func (s *Stream) feedback() {
 
 func (s *Stream) sendReports() {
 	now := time.Now()
-	for _, target := range []*leg{s.video, s.audio} {
-		if target == nil {
-			continue
-		}
+	s.access.Lock()
+	legs := s.legsLocked()
+	s.access.Unlock()
+	for _, target := range legs {
 		s.access.Lock()
 		s.feedbackRTCP = appendReceiverReport(s.feedbackRTCP[:0], target.localSSRC, target.sources, now)
 		s.access.Unlock()
