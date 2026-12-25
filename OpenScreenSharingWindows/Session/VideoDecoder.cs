@@ -68,6 +68,7 @@ public sealed unsafe class VideoDecoder : IDisposable
     private long _lastQueuedFrameId;
     private bool _stopped;
 
+    private readonly SoftwareFramePool _softwarePool = new();
     private VideoTexturePool? _texturePool;
     private NativeVideoDecoder? _session;
     private byte[]? _parameterSets;
@@ -206,6 +207,7 @@ public sealed unsafe class VideoDecoder : IDisposable
                 InvalidateSession();
                 _texturePool?.Dispose();
                 _texturePool = null;
+                _softwarePool.Dispose();
                 return;
             }
             try
@@ -549,7 +551,7 @@ public sealed unsafe class VideoDecoder : IDisposable
             totalSize = checked(totalSize + stride * height);
         }
 
-        byte* buffer = (byte*)NativeMemory.AlignedAlloc((nuint)totalSize, 64);
+        byte* buffer = (byte*)_softwarePool.Rent(totalSize);
         for (int i = 0; i < planes.Length; i++)
         {
             VideoImage.PlaneLayout plane = planes[i];
@@ -561,7 +563,7 @@ public sealed unsafe class VideoDecoder : IDisposable
                 Buffer.MemoryCopy(source + (long)row * sourceStride, buffer + plane.Offset + (long)row * plane.Stride, rowBytes, rowBytes);
             }
         }
-        return new VideoImage(in raw, IsHdr, null, null, (nint)buffer, planes);
+        return new VideoImage(in raw, IsHdr, null, null, (nint)buffer, planes, _softwarePool, totalSize);
     }
 
     private void Recover()

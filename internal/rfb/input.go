@@ -73,14 +73,25 @@ func (c *Client) SendPointer(x, y int, buttons uint8, clickCount int) error {
 	c.buttons = buttons
 	wireX, wireY := c.wirePositionLocked(x, y)
 	c.access.Unlock()
-	if !motion && c.info.Accepts(ClientMessageEncryptedEvent) {
-		message, err := encryptedPointerMessage(c.wrapKey, c.wireButtons(buttons), clickCount, wireX, wireY)
-		if err != nil {
-			return err
-		}
-		return c.sendInput(message, false)
+	if motion {
+		clickCount = 0
 	}
-	return c.sendInput(pointerEventMessage(c.wireButtons(buttons), wireX, wireY), motion)
+	message, err := c.pointerMessage(c.wireButtons(buttons), clickCount, wireX, wireY)
+	if err != nil {
+		return err
+	}
+	return c.sendInput(message, motion)
+}
+
+// pointerMessage never mixes message 5 with encrypted events for a Mac that takes the latter.
+// Apple's client sends every pointer event encrypted, moves included, and screensharingd drops
+// message 5 depending on the user ID of the session, which loses hovering and menu tracking
+// while clicks still arrive (iShareScreen, src/isharescreen/proxy/input.py).
+func (c *Client) pointerMessage(wireButtons uint8, clickCount, wireX, wireY int) ([]byte, error) {
+	if c.info.Accepts(ClientMessageEncryptedEvent) {
+		return encryptedPointerMessage(c.wrapKey, wireButtons, clickCount, wireX, wireY)
+	}
+	return pointerEventMessage(wireButtons, wireX, wireY), nil
 }
 
 // screensharingd sends a drag's messages only to the viewer that sent the last encrypted or V2
@@ -171,6 +182,12 @@ func (c *Client) SendScroll(x, y int, deltaX, deltaY float64) error {
 	c.scrollRemainderY -= float64(pulsesY)
 	c.access.Unlock()
 	var messages []byte
+	var failure error
+	add := func(mask uint8) {
+		message, err := c.pointerMessage(mask, 0, wireX, wireY)
+		failure = E.Errors(failure, err)
+		messages = append(messages, message...)
+	}
 	pulse := func(count int, positive, negative uint8) {
 		bit := positive
 		if count < 0 {
@@ -181,19 +198,19 @@ func (c *Client) SendScroll(x, y int, deltaX, deltaY float64) error {
 				// screensharingd scrolls only for masks exactly 8 or 16 (screensharingd 756.36.5.2,
 				// macOS 27.0.1 26A434, UUID 44908B06-F788-3822-ABC4-2285001F6A8D,
 				// sub_100036680 0x100038d84..0x100038d9c).
-				messages = append(messages, pointerEventMessage(bit, wireX, wireY)...)
+				add(bit)
 			} else {
-				messages = append(messages, pointerEventMessage(buttons|bit, wireX, wireY)...)
+				add(buttons | bit)
 			}
-			messages = append(messages, pointerEventMessage(buttons, wireX, wireY)...)
+			add(buttons)
 		}
 	}
 	pulse(pulsesY, wheelUp, wheelDown)
 	if !apple {
 		pulse(pulsesX, wheelLeft, wheelRight)
 	}
-	if len(messages) == 0 {
-		return nil
+	if failure != nil || len(messages) == 0 {
+		return failure
 	}
 	return c.sendInput(messages, false)
 }

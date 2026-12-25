@@ -33,7 +33,14 @@ public sealed unsafe class VideoImage : RefCounted<VideoImage>
 {
     internal readonly record struct PlaneLayout(int Offset, int Stride, int Width, int Height);
 
+    private static long _lastSerial;
+
     private readonly VideoTexturePool? _pool;
+    private readonly SoftwareFramePool? _softwarePool;
+    private readonly int _softwareSize;
+
+    // Unique for every decoded picture, unlike its memory, which is used again.
+    internal long Serial { get; } = Interlocked.Increment(ref _lastSerial);
 
     public int Width { get; }
     public int Height { get; }
@@ -61,9 +68,13 @@ public sealed unsafe class VideoImage : RefCounted<VideoImage>
         VideoTexturePool? pool,
         ID3D11Texture2D? texture,
         nint softwareBaseAddress,
-        PlaneLayout[] planes)
+        PlaneLayout[] planes,
+        SoftwareFramePool? softwarePool = null,
+        int softwareSize = 0)
     {
         _pool = pool;
+        _softwarePool = softwarePool;
+        _softwareSize = softwareSize;
         Width = raw.Width;
         Height = raw.Height;
         BitDepth = raw.BitDepth;
@@ -113,7 +124,14 @@ public sealed unsafe class VideoImage : RefCounted<VideoImage>
     {
         if (SoftwareBaseAddress != 0)
         {
-            NativeMemory.AlignedFree((void*)SoftwareBaseAddress);
+            if (finalizing || _softwarePool is not { } softwarePool)
+            {
+                NativeMemory.AlignedFree((void*)SoftwareBaseAddress);
+            }
+            else
+            {
+                softwarePool.Return(SoftwareBaseAddress, _softwareSize);
+            }
             SoftwareBaseAddress = 0;
         }
         if (Texture is { } texture && !finalizing)

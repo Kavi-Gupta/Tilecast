@@ -21,7 +21,7 @@ jobs:
           version: 0.15.2
       - run: sudo apt-get update && sudo apt-get install -y nasm
       - run: go vet ./internal/... ./cmd/internal/build_windows_av
-      - run: go test ./internal/bundle
+      - run: go test ./internal/...
       - run: make build_windows_launcher_x64 build_windows_launcher_arm64
       - run: make lib_windows
       - run: make av_windows

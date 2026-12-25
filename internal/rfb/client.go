@@ -126,6 +126,8 @@ type Client struct {
 	touch            touchState
 	keyboard         keyboardState
 	keepsAwake       bool
+	cursorArming     bool
+	cursorArmed      time.Time
 
 	lastUpdate      atomic.Int64
 	pictureEncoding atomic.Int64
@@ -404,6 +406,7 @@ func (c *Client) watch(done <-chan struct{}) {
 		c.access.Unlock()
 		c.keepAwake()
 		if quiet {
+			c.armCursor()
 			continue
 		}
 		width, height := c.FramebufferSize()
@@ -640,10 +643,39 @@ func (c *Client) afterUpdate() error {
 	c.access.Lock()
 	pushing, mediaStream := c.pushing && !c.downloading, c.mediaStream
 	c.access.Unlock()
-	if pushing || mediaStream {
+	if mediaStream {
+		c.armCursor()
+		return nil
+	}
+	if pushing {
 		return nil
 	}
 	return c.outbox.Push(framebufferUpdateRequestMessage(true, c.width, c.height), false)
+}
+
+const cursorRequestInterval = 500 * time.Millisecond
+
+// armCursor keeps asking for updates while the picture arrives as a media stream, because the Mac
+// can stop sending cursor shapes to a viewer that no longer does. The rate is the one iShareScreen
+// polls at (src/isharescreen/proxy/session.py, _maybe_poll_cursor). One pixel is enough, and a
+// larger rectangle could bring the picture over this connection too.
+func (c *Client) armCursor() {
+	c.access.Lock()
+	defer c.access.Unlock()
+	if c.cursorArming {
+		return
+	}
+	c.cursorArming = true
+	time.AfterFunc(max(0, cursorRequestInterval-time.Since(c.cursorArmed)), func() {
+		c.access.Lock()
+		c.cursorArming = false
+		c.cursorArmed = time.Now()
+		wanted := c.mediaStream && !c.downloading
+		c.access.Unlock()
+		if wanted && !c.closed.Load() {
+			_ = c.outbox.Push(framebufferUpdateRequestMessage(true, 1, 1), false)
+		}
+	})
 }
 
 func (c *Client) receiveRectangles(count int) (Rectangle, error) {

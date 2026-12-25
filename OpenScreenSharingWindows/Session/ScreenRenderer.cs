@@ -118,6 +118,9 @@ public sealed class ScreenRenderer : IDisposable
         public ID3D11Texture2D? Texture { get; private set; }
         public ID3D11ShaderResourceView? View { get; private set; }
 
+        // The VideoImage.Serial whose plane the texture holds.
+        public long Source { get; set; }
+
         public bool Ensure(ID3D11Device device, int width, int height, Format format)
         {
             if (View != null && _width == width && _height == height && _format == format)
@@ -137,6 +140,7 @@ public sealed class ScreenRenderer : IDisposable
             Texture?.Dispose();
             View = null;
             Texture = null;
+            Source = 0;
         }
     }
 
@@ -822,9 +826,9 @@ public sealed class ScreenRenderer : IDisposable
         int planarDepth = wide ? Math.Clamp(image.BitDepth, 10, 16) : 8;
         Format format = wide ? Format.R16_UNorm : Format.R8_UNorm;
         _images.Add(new PreparedImage(
-            UploadPlaneLocked(band * 3, planes[0], format, data),
-            UploadPlaneLocked(band * 3 + 1, planes[1], format, data),
-            UploadPlaneLocked(band * 3 + 2, planes[2], format, data),
+            UploadPlaneLocked(band * 3, planes[0], format, data, image.Serial),
+            UploadPlaneLocked(band * 3 + 1, planes[1], format, data, image.Serial),
+            UploadPlaneLocked(band * 3 + 2, planes[2], format, data, image.Serial),
             rect,
             new Vector4(0f, 0f, 1f, (float)visibleHeight / image.Height),
             VideoConstants(
@@ -859,7 +863,7 @@ public sealed class ScreenRenderer : IDisposable
         return view;
     }
 
-    private ID3D11ShaderResourceView UploadPlaneLocked(int slot, VideoImage.PlaneLayout plane, Format format, nint data)
+    private ID3D11ShaderResourceView UploadPlaneLocked(int slot, VideoImage.PlaneLayout plane, Format format, nint data, long source)
     {
         while (_softwarePlanes.Count <= slot)
         {
@@ -867,7 +871,13 @@ public sealed class ScreenRenderer : IDisposable
         }
         PlaneTexture texture = _softwarePlanes[slot];
         texture.Ensure(_device, plane.Width, plane.Height, format);
+        if (texture.Source == source)
+        {
+            // Redrawn for the pointer or another band, with this picture already on the GPU.
+            return texture.View!;
+        }
         _context1.UpdateSubresource1(texture.Texture!, 0, new Box(0, 0, 0, plane.Width, plane.Height, 1), data + plane.Offset, (uint)plane.Stride, 0, CopyFlags.None);
+        texture.Source = source;
         return texture.View!;
     }
 
