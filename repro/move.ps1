@@ -24,22 +24,23 @@ $d = (Get-Date).AddSeconds(60); do { Start-Sleep -Milliseconds 300; $p = App | W
 Start-Sleep 4
 $h = $p.MainWindowHandle; [void][U]::SetForegroundWindow($h); Shot before
 function Alive($what) { Start-Sleep -Milliseconds 300; $a = [bool](App); Write-Host "$(if($a){'alive'}else{'DEAD '}) after $what"; $a }
-$ok = $true
-foreach ($i in 1..12) {
-  $r = Rect $h; $x = $r.L + 300; $y = $r.T + 16
-  [void][U]::SetCursorPos($x,$y); Start-Sleep -Milliseconds 80
-  [U]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 80
-  $dx = if ($i % 2) { 4 } else { -4 }
-  foreach ($s in 1..45) { [void][U]::SetCursorPos($x+$dx*$s,$y+$s); Start-Sleep -Milliseconds 12 }
-  foreach ($s in 45..1) { [void][U]::SetCursorPos($x+$dx*45,$y+$s); Start-Sleep -Milliseconds 6 }
-  [U]::mouse_event(4,0,0,0,[IntPtr]::Zero)
-  $n = Rect $h
-  if (-not (Alive "drag $i ($($r.L),$($r.T) -> $($n.L),$($n.T))")) { $ok = $false; break }
+
+$folder = Split-Path $p.Path
+Get-ChildItem $folder | Select-Object Name, Length | Format-Table -AutoSize | Out-String -Width 160
+$mods = Join-Path $out 'mods'; New-Item -ItemType Directory $mods -Force | Out-Null
+Copy-Item "$folder\*.dll","$folder\*.exe" $mods
+$n = 0
+foreach ($pos in @(@(63,80),@(100,100),@(200,150),@(300,200),@(0,0),@(-50,20),@(400,300),@(62,80))) {
+  [void][U]::SetWindowPos($h,[IntPtr]::Zero,$pos[0],$pos[1],0,0,0x15); $n++
+  if (-not (Alive "single move $n to $($pos -join ',')")) { break }
 }
-if ($ok) { foreach ($i in 1..400) { [void][U]::SetWindowPos($h,[IntPtr]::Zero,($i*7)%400,($i*3)%200,0,0,0x15); Start-Sleep -Milliseconds 5 }; $ok = Alive 'SetWindowPos' }
-Shot after
-$t = Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'Tilecast-*' | Select-Object -First 1
-if ($t) { Get-ChildItem $t.FullName -Recurse -Include *.log,launcher.* | % { "== $($_.FullName)"; Get-Content $_.FullName -ErrorAction SilentlyContinue } }
-Start-Sleep 5
-Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=$start} -ErrorAction SilentlyContinue | Where-Object ProviderName -match 'Application Error|\.NET|Windows Error|Hang' | % { "== $($_.ProviderName) $($_.Id)"; $_.Message }
-Get-ChildItem $out
+if (App) { foreach ($i in 1..400) { [void][U]::SetWindowPos($h,[IntPtr]::Zero,($i*7)%400,($i*3)%200,0,0,0x15); if (-not (App)) { "died at fast move $i"; break } } }
+Start-Sleep 6
+$c = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+$f = (Get-ChildItem out\*.dmp | Select-Object -First 1).FullName
+if ($f) {
+  $o = & $c -z $f -i $mods -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -c '.exr -1; .ecxr; kn 80; .echo RAWSTACK; dps @rsp L900; .echo MODS; lmv m Microsoft_UI*; q' 2>&1
+  $i = [array]::FindIndex([string[]]$o, [Predicate[string]]{ param($l) $l -match 'ExceptionAddress' })
+  $o[$i..($o.Count-1)] | Where-Object { $_ -notmatch '^[0-9a-f`]+\s+[0-9a-f`]+\s*$' }
+}
+Remove-Item $mods -Recurse

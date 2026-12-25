@@ -9,12 +9,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v5
       - shell: bash
-        run: gh run download 51722751488 -R "$GITHUB_REPOSITORY" -n repro -D d
-      - name: repro/move.ps1
-        shell: pwsh
-        run: |
-          $c = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe' -ErrorAction SilentlyContinue
-          if (-not $c) { 'no cdb'; Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10' ; exit 0 }
-          $f = (Get-ChildItem d\*.dmp).FullName
-          & $c.FullName -z $f -y 'srv*C:\sym*https://msdl.microsoft.com/download/symbols' -lines -c '.ecxr; .exr -1; kn 60; .lastevent; ~*kn 12; q' 2>&1 | Select-Object -First 260
+        run: gh release download nightly -R "$GITHUB_REPOSITORY" -p Tilecast.exe -D app
+      - shell: pwsh
+        run: ./repro/move.ps1
