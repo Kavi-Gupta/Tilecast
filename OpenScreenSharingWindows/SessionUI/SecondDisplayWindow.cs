@@ -207,8 +207,8 @@ public sealed partial class SecondDisplayWindow : Window
     private void UpdateTitle()
     {
         var title = L.Tr("{0} – Display 2", Controller.Title);
-        Title = Controller.IsPointerLocked && KeyShortcuts.Shared.PointerRelease is { IsEmpty: false } chord
-            ? L.Tr("{0} – press {1} together and let go to free the mouse", title, chord.LocalDisplayName)
+        Title = Controller.IsPointerLocked
+            ? L.Tr("{0} – press {1} together and let go to free the mouse", title, KeyShortcuts.Shared.PointerRelease.LocalDisplayName)
             : title;
     }
 

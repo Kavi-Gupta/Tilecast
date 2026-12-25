@@ -14,7 +14,8 @@ public sealed class KeyShortcuts : INotifyPropertyChanged
     private const string ModifierMappingsKey = "appleModifierMappings";
     private const string PointerReleaseKey = "windowsPointerReleaseModifiers";
 
-    public static EventModifiers DefaultPointerRelease { get; } = EventModifiers.Control | EventModifiers.Option;
+    // Computed, because Shared is created before a static initializer down here would have run.
+    public static EventModifiers DefaultPointerRelease => EventModifiers.Control | EventModifiers.Option;
 
     private readonly PreferenceStore _store = PreferenceStore.Shared;
     private Dictionary<ShortcutAction, KeyShortcut> _assigned;
@@ -36,7 +37,10 @@ public sealed class KeyShortcuts : INotifyPropertyChanged
             [MappingTarget.Apple] = _store.Value(AppleMappingsKey, ModelJsonContext.Default.ListKeyMapping) ?? [],
             [MappingTarget.Pc] = _store.Value(PcMappingsKey, ModelJsonContext.Default.ListKeyMapping) ?? [],
         };
-        _pointerRelease = _store.Value(PointerReleaseKey, ModelJsonContext.Default.NullableEventModifiers) ?? DefaultPointerRelease;
+        // Without keys a locked mouse could not be freed.
+        _pointerRelease = _store.Value(PointerReleaseKey, ModelJsonContext.Default.NullableEventModifiers) is { IsEmpty: false } stored
+            ? stored
+            : DefaultPointerRelease;
     }
 
     public bool IsRecording

@@ -111,9 +111,9 @@ public sealed partial class SessionStatusOverlay : UserControl
             PointerLockHint.Visibility = Visibility.Collapsed;
             return;
         }
-        ShowHint(KeyShortcuts.Shared.PointerRelease is { IsEmpty: false } chord
-            ? L.Tr("Your mouse is locked to the Mac. To free it, press {0} together and let go.", chord.LocalDisplayName)
-            : L.Tr("Your mouse is locked to the Mac. To free it, switch to another window."));
+        ShowHint(L.Tr(
+            "Your mouse is locked to the Mac. To free it, press {0} together and let go.",
+            KeyShortcuts.Shared.PointerRelease.LocalDisplayName));
     }
 
     private void OnPointerReleasedByKeys() =>
